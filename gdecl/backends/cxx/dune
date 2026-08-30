@@ -1,0 +1,3 @@
+(library
+ (name gdecl_backend_cxx)
+ (libraries gdecl_rt))

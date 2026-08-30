@@ -1,0 +1,3 @@
+(executable
+ (name gdecl_cli)
+ (libraries gdecl gdecl_rt gdecl_backend_ocaml gdecl_backend_cxx))

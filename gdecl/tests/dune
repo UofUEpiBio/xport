@@ -1,0 +1,14 @@
+(library
+ (name gdecl_tests)
+ (libraries gdecl gdecl_rt base base_quickcheck sexplib0)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane)))
+
+(rule
+ (targets toy.ml)
+ (deps toy.gdecl)
+ (action
+  (with-stdout-to
+   toy.ml
+   (run ../bin/gdecl_cli.exe gen --lang ocaml toy.gdecl))))
