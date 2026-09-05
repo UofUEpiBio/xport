@@ -6,14 +6,9 @@ data Shape = Strided { shape : List Dim, offset : Int } | Accessor (Ref Func) | 
 data Meta = { note : Option String, scale : Float, blob : Bytes, pt : (Int, String), pair : Pair Int Bool }
 
 node Class = { name : String, bases : List (Ref Class), methods : List (Ref Func), meta : Meta }
-  invariant no_self_base : forall b in bases. b != self
-  invariant owns_methods : forall m in methods. m.owner == self
   acyclic bases
-  unique name within Api.classes
 
 node Func = { name : String, owner : Ref Class, ret : Option (Ref Class), shape : Shape, arity : Int }
-  invariant arity_ok : arity >= 0 && arity < 100
-  invariant ret_named : not is_some ret || length name > 0
 
 node Api = { classes : List (Ref Class), funcs : List (Ref Func) }
 

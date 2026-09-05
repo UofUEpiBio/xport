@@ -132,3 +132,92 @@ let check (f : Ast.file) : S.t =
                    vs)
           in
           Some { S.d_name = dname; d_params = params; d_body; d_pos = dloc.line, dloc.col }
+        | Node _ -> None)
+      f.decls
+  in
+  let productive = Hashtbl.create 8 in
+  let rec ty_prod = function
+    | S.TData (n, _) -> Hashtbl.mem productive n
+    | TTuple ts -> List.for_all ty_prod ts
+    | _ -> true (* scalars, List, Option (can be empty), Ref (an id), variables *)
+  in
+  let body_prod (d : S.data) =
+    match d.d_body with
+    | Record fs -> List.for_all (fun (_, t) -> ty_prod t) fs
+    | Sum vs ->
+      List.exists
+        (fun (v : S.variant) ->
+           match v.v_payload with
+           | Pos ts -> List.for_all ty_prod ts
+           | Named fs -> List.for_all (fun (_, t) -> ty_prod t) fs)
+        vs
+  in
+  let changed = ref true in
+  while !changed do
+    changed := false;
+    List.iter
+      (fun (d : S.data) ->
+         if (not (Hashtbl.mem productive d.d_name)) && body_prod d
+         then (
+           Hashtbl.add productive d.d_name ();
+           changed := true))
+      datas
+  done;
+  List.iter
+    (function
+      | Ast.Data { dname; dloc; _ } when not (Hashtbl.mem productive dname) ->
+        err
+          dloc
+          "data type `%s` has no finite values: every constructor needs a `%s` inside itself"
+          dname
+          dname
+      | _ -> ())
+    f.decls;
+  let rname, rloc = f.root in
+  (match Hashtbl.find_opt kinds rname with
+   | Some KNode -> ()
+   | Some (KData _) -> err rloc "root must be a node, but `%s` is data" rname
+   | None -> err rloc "unknown root node `%s`" rname);
+  let node_fields : (string, (string * S.ty) list) Hashtbl.t = Hashtbl.create 8 in
+  List.iter
+    (function
+      | Ast.Node { nname; fields; _ } ->
+        Hashtbl.replace node_fields nname (resolve_fields [] fields)
+      | Data _ -> ())
+    f.decls;
+  let nodes =
+    List.filter_map
+      (function
+        | Ast.Node { nname; acyclic; nloc; _ } ->
+          let fields = Hashtbl.find node_fields nname in
+          let acyclic =
+            List.map
+              (fun (fl, l) ->
+                 match List.assoc_opt fl fields with
+                 | None -> err l "node `%s` has no field `%s`" nname fl
+                 | Some (TRef m | TOption (TRef m) | TList (TRef m)) when m = nname -> fl
+                 | Some t ->
+                   err
+                     l
+                     "`acyclic %s` needs a field of type Ref %s, Option (Ref %s) or List (Ref %s), \
+                      found %s"
+                     fl
+                     nname
+                     nname
+                     nname
+                     (show_ty t))
+              acyclic
+          in
+          Some
+            { S.n_name = nname
+            ; n_fields = fields
+            ; n_acyclic = acyclic
+            ; n_pos = nloc.line, nloc.col
+            }
+        | Data _ -> None)
+      f.decls
+  in
+  { S.name = f.sname; datas; nodes; root = rname }
+;;
+
+let of_string src = check (Parser.file_of_string src)
