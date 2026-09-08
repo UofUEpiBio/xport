@@ -1,5 +1,7 @@
-(* A source position (1-based). Equality ignores it, so ASTs compare by structure only. *)
-type t = { line : int; col : int }
+type t =
+  { line : int
+  ; col : int
+  }
 
 let none = { line = 0; col = 0 }
 let equal _ _ = true
