@@ -75,3 +75,35 @@ let node_tag ~count i = function
     if Int64.compare t 0L < 0 || Int64.compare t (Int64.of_int count) >= 0
     then
       fail
+        (Path.root (Printf.sprintf "node[%d]" i))
+        "type tag %Ld out of range (%d node types)"
+        t
+        count
+    else Int64.to_int t
+  | v ->
+    fail
+      (Path.root (Printf.sprintf "node[%d]" i))
+      "expected a list starting with a type tag, found %s"
+      (describe v)
+;;
+
+let node_ref ~tags ~names ~expected path = function
+  | Int r ->
+    let n = Array.length tags in
+    if Int64.compare r 0L < 0 || Int64.compare r (Int64.of_int n) >= 0
+    then fail path "ref %Ld out of range (%d nodes)" r n
+    else (
+      let r = Int64.to_int r in
+      if tags.(r) <> expected
+      then fail path "ref %d is a %s, expected a %s" r names.(tags.(r)) names.(expected)
+      else r)
+  | v -> fail path "expected Ref %s, found %s" names.(expected) (describe v)
+;;
+
+let document ~schema = function
+  | Arr [ Str n; root; Arr nodes ] ->
+    if n <> schema
+    then fail (Path.root "document") "schema is \"%s\", expected \"%s\"" n schema
+    else root, Array.of_list nodes
+  | _ -> fail (Path.root "document") "expected (schema root nodes)"
+;;
