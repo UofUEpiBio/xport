@@ -1,0 +1,14 @@
+(test
+ (name test_boundaries)
+ (modules test_boundaries)
+ (libraries sexplib stdio)
+ (deps
+  (source_tree %{project_root})))
+
+(library
+ (name xport_tests)
+ (modules :standard \ test_boundaries)
+ (libraries testkit_qc xport_driver gad unix base base_quickcheck sexplib0)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane)))

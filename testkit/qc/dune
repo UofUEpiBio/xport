@@ -1,0 +1,4 @@
+(library
+ (name testkit_qc)
+ (wrapped false)
+ (libraries base base_quickcheck splittable_random sexplib0))

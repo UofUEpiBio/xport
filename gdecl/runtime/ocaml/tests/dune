@@ -1,6 +1,6 @@
 (library
  (name gdecl_rt_tests)
- (libraries gdecl_rt base base_quickcheck sexplib0)
+ (libraries testkit_qc gdecl_rt base base_quickcheck sexplib0)
  (inline_tests)
  (preprocess
   (pps ppx_jane)))
