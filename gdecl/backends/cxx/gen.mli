@@ -1,1 +1,1 @@
-val generate : source:string -> Gdecl_rt.Schema.t -> string
+val generate : source:string -> Gdecl_schema.t -> string

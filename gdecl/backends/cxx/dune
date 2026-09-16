@@ -1,3 +1,5 @@
 (library
  (name gdecl_backend_cxx)
- (libraries gdecl_rt))
+ (libraries gdecl_schema)
+ (preprocess
+  (pps ppx_string)))
