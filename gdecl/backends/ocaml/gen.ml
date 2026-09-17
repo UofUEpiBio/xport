@@ -1,94 +1,144 @@
-(* Generates one OCaml module from a checked schema: plain types (nodes are handles with a lazy body, so
-   cyclic graphs are immutable data), accessors, a mutable Builder (declare / define / finish) and a Graph
-   with codecs. Validation is the runtime's generic interpreter over the embedded schema. *)
-open Gdecl_rt
-module S = Schema
+module S = Gdecl_schema
 
 let keywords =
-  [
-    "and";
-    "as";
-    "assert";
-    "begin";
-    "class";
-    "constraint";
-    "do";
-    "done";
-    "downto";
-    "else";
-    "end";
-    "exception";
-    "external";
-    "false";
-    "for";
-    "fun";
-    "function";
-    "functor";
-    "if";
-    "in";
-    "include";
-    "inherit";
-    "initializer";
-    "lazy";
-    "let";
-    "match";
-    "method";
-    "module";
-    "mutable";
-    "new";
-    "nonrec";
-    "object";
-    "of";
-    "open";
-    "or";
-    "private";
-    "rec";
-    "sig";
-    "struct";
-    "then";
-    "to";
-    "true";
-    "try";
-    "type";
-    "val";
-    "virtual";
-    "when";
-    "while";
-    "with";
-    "mod";
-    "land";
-    "lor";
-    "lxor";
-    "lsl";
-    "lsr";
-    "asr";
-    "unit";
-    "int";
-    "float";
-    "bool";
-    "string";
-    "list";
-    "option";
-    "array";
-    "ref";
+  [ "and"
+  ; "as"
+  ; "assert"
+  ; "begin"
+  ; "class"
+  ; "constraint"
+  ; "do"
+  ; "done"
+  ; "downto"
+  ; "else"
+  ; "end"
+  ; "exception"
+  ; "external"
+  ; "false"
+  ; "for"
+  ; "fun"
+  ; "function"
+  ; "functor"
+  ; "if"
+  ; "in"
+  ; "include"
+  ; "inherit"
+  ; "initializer"
+  ; "lazy"
+  ; "let"
+  ; "match"
+  ; "method"
+  ; "module"
+  ; "mutable"
+  ; "new"
+  ; "nonrec"
+  ; "object"
+  ; "of"
+  ; "open"
+  ; "or"
+  ; "private"
+  ; "rec"
+  ; "sig"
+  ; "struct"
+  ; "then"
+  ; "to"
+  ; "true"
+  ; "try"
+  ; "type"
+  ; "val"
+  ; "virtual"
+  ; "when"
+  ; "while"
+  ; "with"
+  ; "mod"
+  ; "land"
+  ; "lor"
+  ; "lxor"
+  ; "lsl"
+  ; "lsr"
+  ; "asr"
+  ; "unit"
+  ; "int"
+  ; "float"
+  ; "bool"
+  ; "string"
+  ; "list"
+  ; "option"
+  ; "array"
+  ; "ref"
   ]
+;;
 
 let snake s =
   let b = Buffer.create 16 in
   String.iteri
     (fun i c ->
-      if c >= 'A' && c <= 'Z' then (
-        if i > 0 && s.[i - 1] <> '_' then Buffer.add_char b '_';
-        Buffer.add_char b (Char.lowercase_ascii c))
-      else Buffer.add_char b c)
+       if c >= 'A' && c <= 'Z'
+       then (
+         if i > 0 && s.[i - 1] <> '_' then Buffer.add_char b '_';
+         Buffer.add_char b (Char.lowercase_ascii c))
+       else Buffer.add_char b c)
     s;
   Buffer.contents b
+;;
 
 let esc s = if List.mem s keywords then s ^ "_" else s
-let tname n = esc (snake n) (* data type or node handle type *)
+let tname n = esc (snake n)
 let bname n = snake n ^ "_body"
 let fname f = esc f
-let reserved = [ "Graph"; "Builder"; "R"; "Tables"; "Conv_" ]
+let generated_modules = [ "Graph"; "Builder" ]
+
+let check_names (s : S.t) =
+  let fail pos fmt = Printf.ksprintf (fun m -> raise (S.Gen_error (pos, m))) fmt in
+  let types = Hashtbl.create 16
+  and modules = Hashtbl.create 16 in
+  let claim tbl name what pos clash =
+    match Hashtbl.find_opt tbl name with
+    | Some other -> fail pos "%s clashes with %s in the generated OCaml (%s)" what other clash
+    | None -> Hashtbl.add tbl name what
+  in
+  List.iter
+    (fun (d : S.data) ->
+       claim
+         types
+         (tname d.d_name)
+         (Printf.sprintf "`%s`" d.d_name)
+         d.d_pos
+         (Printf.sprintf "both become the OCaml type `%s`" (tname d.d_name)))
+    s.datas;
+  List.iter
+    (fun (n : S.node) ->
+       let t = tname n.n_name in
+       if t = "t"
+       then
+         fail
+           n.n_pos
+           "node %s becomes the OCaml type `t`, which clashes with Graph.t and Builder.t"
+           n.n_name;
+       if List.mem n.n_name generated_modules
+       then
+         fail
+           n.n_pos
+           "node %s becomes a module that clashes with the generated module %s"
+           n.n_name
+           n.n_name;
+       claim
+         types
+         t
+         (Printf.sprintf "`%s`" n.n_name)
+         n.n_pos
+         (Printf.sprintf "both become the OCaml type `%s`" t);
+       claim
+         types
+         (bname n.n_name)
+         (Printf.sprintf "`%s`" n.n_name)
+         n.n_pos
+         (Printf.sprintf "both become the OCaml type `%s`" (bname n.n_name));
+       claim modules n.n_name (Printf.sprintf "`%s`" n.n_name) n.n_pos "duplicate module")
+    s.nodes
+;;
+
+let join = String.concat
 
 let rec ml_ty = function
   | S.TInt -> "int"
@@ -97,378 +147,341 @@ let rec ml_ty = function
   | TString | TBytes -> "string"
   | TList t -> "(" ^ ml_ty t ^ ") list"
   | TOption t -> "(" ^ ml_ty t ^ ") option"
-  | TTuple ts -> "(" ^ String.concat " * " (List.map ml_ty ts) ^ ")"
+  | TTuple ts -> "(" ^ join " * " (List.map ml_ty ts) ^ ")"
   | TRef n -> tname n
   | TData (n, []) -> tname n
-  | TData (n, args) -> "(" ^ String.concat ", " (List.map ml_ty args) ^ ") " ^ tname n
+  | TData (n, args) -> "(" ^ join ", " (List.map ml_ty args) ^ ") " ^ tname n
   | TVar v -> "'" ^ v
+;;
 
 let tparams = function
   | [] -> ""
   | [ p ] -> "'" ^ p ^ " "
-  | ps -> "(" ^ String.concat ", " (List.map (fun p -> "'" ^ p) ps) ^ ") "
+  | ps -> "(" ^ join ", " (List.map (fun p -> "'" ^ p) ps) ^ ") "
+;;
 
-let join = String.concat
-
-(* --- value encoders: an OCaml function from a typed value to Value.t --- *)
 let rec to_v = function
-  | S.TInt -> "(fun i -> R.Value.Int (Int64.of_int i))"
-  | TFloat -> "(fun f -> R.Value.Float f)"
-  | TBool -> "(fun b -> R.Value.Bool b)"
-  | TString -> "(fun s -> R.Value.Str s)"
-  | TBytes -> "(fun s -> R.Value.Bytes s)"
-  | TList t -> Printf.sprintf "(fun l -> R.Value.Arr (List.map %s l))" (to_v t)
+  | S.TInt -> "(fun i -> Gdecl_rt.Value.Int (Int64.of_int i))"
+  | TFloat -> "(fun f -> Gdecl_rt.Value.Float f)"
+  | TBool -> "(fun b -> Gdecl_rt.Value.Bool b)"
+  | TString -> "(fun s -> Gdecl_rt.Value.Str s)"
+  | TBytes -> "(fun s -> Gdecl_rt.Value.Bytes s)"
+  | TList t -> Printf.sprintf "(fun l -> Gdecl_rt.Value.Arr (List.map %s l))" (to_v t)
   | TOption t ->
-      Printf.sprintf
-        "(function Option.None -> R.Value.Null | Option.Some x -> R.Value.Arr [ %s x ])" (to_v t)
+    Printf.sprintf
+      "(function Option.None -> Gdecl_rt.Value.Null | Option.Some x -> Gdecl_rt.Value.Arr [ %s x ])"
+      (to_v t)
   | TTuple ts ->
-      let vars = List.mapi (fun i _ -> Printf.sprintf "x%d" i) ts in
-      Printf.sprintf "(fun (%s) -> R.Value.Arr [ %s ])" (join ", " vars)
-        (join "; " (List.map2 (fun t x -> Printf.sprintf "%s %s" (to_v t) x) ts vars))
-  | TRef _ -> "(fun h -> R.Value.Int (Int64.of_int (ids (R.Handle.id h))))"
+    let vars = List.mapi (fun i _ -> Printf.sprintf "x%d" i) ts in
+    Printf.sprintf
+      "(fun (%s) -> Gdecl_rt.Value.Arr [ %s ])"
+      (join ", " vars)
+      (join "; " (List.map2 (fun t x -> Printf.sprintf "%s %s" (to_v t) x) ts vars))
+  | TRef _ -> "(fun h -> Gdecl_rt.Value.Int (Int64.of_int (ids (Gdecl_rt.Handle.id h))))"
   | TData (n, args) -> "(" ^ join " " ((tname n ^ "_to_value ids") :: List.map to_v args) ^ ")"
   | TVar v -> "cv_" ^ v
+;;
 
-(* --- value decoders: Value.t -> typed value --- *)
-let rec of_v = function
-  | S.TInt -> "R.Conv.int"
-  | TFloat -> "R.Conv.float"
-  | TBool -> "R.Conv.bool"
-  | TString -> "R.Conv.string"
-  | TBytes -> "R.Conv.bytes"
-  | TList t -> Printf.sprintf "(R.Conv.list %s)" (of_v t)
-  | TOption t -> Printf.sprintf "(R.Conv.option %s)" (of_v t)
+(* Evaluation order matters for which error is reported first, and OCaml does not fix it for records and
+   tuples, so decoding binds each part with a sequential let: [seq [(x, e); ...] result]. *)
+let seq bindings result =
+  "("
+  ^ join "" (List.map (fun (x, e) -> Printf.sprintf "let %s = %s in " x e) bindings)
+  ^ result
+  ^ ")"
+;;
+
+let rec of_v tag_of = function
+  | S.TInt -> "Gdecl_rt.Conv.int"
+  | TFloat -> "Gdecl_rt.Conv.float"
+  | TBool -> "Gdecl_rt.Conv.bool"
+  | TString -> "Gdecl_rt.Conv.string"
+  | TBytes -> "Gdecl_rt.Conv.bytes"
+  | TList t -> Printf.sprintf "(Gdecl_rt.Conv.list %s)" (of_v tag_of t)
+  | TOption t -> Printf.sprintf "(Gdecl_rt.Conv.option %s)" (of_v tag_of t)
   | TTuple ts ->
-      let vars = List.mapi (fun i _ -> Printf.sprintf "x%d" i) ts in
-      Printf.sprintf
-        "(fun v -> match R.Conv.arr v with [ %s ] -> (%s) | _ -> R.Conv.mismatch \"tuple\")"
-        (join "; " vars)
-        (join ", " (List.map2 (fun t x -> Printf.sprintf "%s %s" (of_v t) x) ts vars))
-  | TRef n -> Printf.sprintf "(fun v -> tbl.%s.(tbl.idx.(R.Conv.int v)))" (tname n)
-  | TData (n, args) -> "(" ^ join " " ((tname n ^ "_of_value tbl") :: List.map of_v args) ^ ")"
+    let n = List.length ts in
+    let vars = List.mapi (fun i _ -> Printf.sprintf "x%d" i) ts in
+    Printf.sprintf
+      "(fun path v -> match Gdecl_rt.Conv.items ~what:\"tuple of %d\" path %d v with [ %s ] -> %s \
+       | _ -> assert false)"
+      n
+      n
+      (join "; " vars)
+      (seq
+         (List.mapi
+            (fun i t ->
+               ( Printf.sprintf "d%d" i
+               , [%string "%{of_v tag_of t} (Gdecl_rt.Path.index %{i#Int} path) x%{i#Int}"] ))
+            ts)
+         ("(" ^ join ", " (List.mapi (fun i _ -> Printf.sprintf "d%d" i) ts) ^ ")"))
+  | TRef n ->
+    Printf.sprintf
+      "(fun path v -> tbl.t_%s.(tbl.idx.(Gdecl_rt.Conv.node_ref ~tags:tbl.tags ~names:node_names \
+       ~expected:%d path v)))"
+      (tname n)
+      (tag_of n)
+  | TData (n, args) ->
+    "(" ^ join " " ((tname n ^ "_of_value tbl") :: List.map (of_v tag_of) args) ^ ")"
   | TVar v -> "cd_" ^ v
+;;
+
+let refs_of ty x =
+  match ty with
+  | S.TRef _ -> Printf.sprintf "[ %s ]" x
+  | TOption _ -> Printf.sprintf "Option.to_list %s" x
+  | _ -> x
+;;
 
 let generate ~source (s : S.t) : string =
-  List.iter
-    (fun n ->
-      if List.mem n reserved then
-        failwith (Printf.sprintf "gdecl: the name %s is reserved by the OCaml generator" n))
-    (List.map (fun (d : S.data) -> d.d_name) s.datas
-    @ List.map (fun (n : S.node) -> n.n_name) s.nodes);
+  check_names s;
   let b = Buffer.create 8192 in
+  let acc = Buffer.create 1024 in
+  let pacc fmt = Printf.ksprintf (Buffer.add_string acc) fmt in
   let p fmt = Printf.ksprintf (Buffer.add_string b) fmt in
   let nodes = s.nodes in
   let tag_of n = Option.get (S.node_index s n) in
-  p "(* Generated by gdecl from %s. Do not edit. *)\n[@@@warning \"-a\"]\n\nmodule R = Gdecl_rt\n\n"
-    source;
-  (* ---- types ---- *)
+  let of_v = of_v tag_of in
+  p "(* Generated by gdecl from %s. Do not edit. *)\n[@@@warning \"-a\"]\n\n" source;
   let first = ref true in
   let kw () =
-    if !first then (
+    if !first
+    then (
       first := false;
       "type")
     else "and"
   in
+  let record_body fs =
+    "{ " ^ join "; " (List.map (fun (f, t) -> fname f ^ " : " ^ ml_ty t) fs) ^ " }"
+  in
   List.iter
     (fun (d : S.data) ->
-      let head = Printf.sprintf "%s %s%s" (kw ()) (tparams d.d_params) (tname d.d_name) in
-      match d.d_body with
-      | S.Record [] -> p "%s = unit\n" head
-      | Record fs ->
-          p "%s = { %s }\n" head (join "; " (List.map (fun (f, t) -> fname f ^ " : " ^ ml_ty t) fs))
-      | Sum vs ->
-          p "%s =\n" head;
-          List.iter
-            (fun (v : S.variant) ->
+       let head = [%string "%{kw ()} %{tparams d.d_params}%{tname d.d_name}"] in
+       match d.d_body with
+       | S.Record [] -> p "%s = Stdlib.Unit.t\n" head
+       | Record fs -> p "%s = %s\n" head (record_body fs)
+       | Sum vs ->
+         p "%s =\n" head;
+         List.iter
+           (fun (v : S.variant) ->
               match v.v_payload with
               | Pos [] -> p "  | %s\n" v.v_name
               | Pos ts -> p "  | %s of %s\n" v.v_name (join " * " (List.map ml_ty ts))
-              | Named fs ->
-                  p "  | %s of { %s }\n" v.v_name
-                    (join "; " (List.map (fun (f, t) -> fname f ^ " : " ^ ml_ty t) fs)))
-            vs)
+              | Named fs -> p "  | %s of %s\n" v.v_name (record_body fs))
+           vs)
     s.datas;
   List.iter
     (fun (n : S.node) ->
-      p "%s %s = %s R.Handle.t\n" (kw ()) (tname n.n_name) (bname n.n_name);
-      match n.n_fields with
-      | [] -> p "and %s = unit\n" (bname n.n_name)
-      | fs ->
-          p "and %s = { %s }\n" (bname n.n_name)
-            (join "; " (List.map (fun (f, t) -> fname f ^ " : " ^ ml_ty t) fs)))
+       Buffer.add_string
+         b
+         [%string "%{kw ()} %{tname n.n_name} = %{bname n.n_name} Gdecl_rt.Handle.t\n"];
+       match n.n_fields with
+       | [] -> p "and %s = Stdlib.Unit.t\n" (bname n.n_name)
+       | fs -> p "and %s = %s\n" (bname n.n_name) (record_body fs))
     nodes;
-  (* ---- accessors ---- *)
-  p "\n";
   List.iter
     (fun (n : S.node) ->
-      p
-        "module %s = struct\n\
-        \  type t = %s\n\
-        \  type body = %s\n\
-        \  let node_id (h : t) = R.Handle.id h\n\
-        \  let force (h : t) : body = R.Handle.force h\n\
-        \  let equal (a : t) (b : t) = R.Handle.equal a b\n\
-        \  let hash (h : t) = R.Handle.hash h\n"
-        n.n_name (tname n.n_name) (bname n.n_name);
-      List.iter
-        (fun (f, _) -> p "  let %s (h : t) = (R.Handle.force h).%s\n" (fname f) (fname f))
-        n.n_fields;
-      p "end\n\n")
+       Buffer.add_string
+         acc
+         {%string|module %{n.n_name} = struct
+  type t = %{tname n.n_name}
+  type body = %{bname n.n_name}
+  let node_id (h : t) = _handle_id h
+  let force (h : t) : body = _handle_force h
+  let equal (a : t) (b : t) = _handle_equal a b
+  let hash (h : t) = _handle_hash h
+|};
+       List.iter
+         (fun (f, _) -> pacc "  let %s (h : t) = (_handle_force h).%s\n" (fname f) (fname f))
+         n.n_fields;
+       pacc "end\n\n")
     nodes;
-  (* ---- tables ---- *)
-  p "type tables =\n  { mutable idx : int array\n";
+  p
+    "let node_names = [| %s |]\n\n"
+    (join "; " (List.map (fun (n : S.node) -> Printf.sprintf "%S" n.n_name) nodes));
+  p
+    {|type _tables =
+  { tags : int Stdlib.Array.t
+  ; idx : int Stdlib.Array.t
+|};
   List.iter
-    (fun (n : S.node) -> p "  ; mutable %s : %s array\n" (tname n.n_name) (tname n.n_name))
+    (fun (n : S.node) ->
+       p "  ; mutable t_%s : %s Stdlib.Array.t\n" (tname n.n_name) (tname n.n_name))
     nodes;
   p "  }\n\n";
-  (* ---- converters ---- *)
   let first = ref true in
   let fn () =
-    if !first then (
+    if !first
+    then (
       first := false;
       "let rec")
     else "and"
   in
-  let poly_sig params ret =
-    if params = [] then ""
+  let poly params ret =
+    if params = []
+    then ""
     else Printf.sprintf " : %s. %s" (join " " (List.map (fun p -> "'" ^ p) params)) ret
   in
-  let conv_to_params ps = join " " (List.map (fun p -> "cv_" ^ p) ps) in
-  let conv_of_params ps = join " " (List.map (fun p -> "cd_" ^ p) ps) in
-  let arrow_to ps = join "" (List.map (fun p -> Printf.sprintf "('%s -> R.Value.t) -> " p) ps) in
-  let arrow_of ps = join "" (List.map (fun p -> Printf.sprintf "(R.Value.t -> '%s) -> " p) ps) in
-  let fields_vals ?(var = "r") fs =
-    join "; " (List.map (fun (f, t) -> Printf.sprintf "%s %s.%s" (to_v t) var (fname f)) fs)
+  let arrow_to ps =
+    join "" (List.map (fun p -> Printf.sprintf "('%s -> Gdecl_rt.Value.t) -> " p) ps)
   in
-  let bind_n n = List.init n (fun i -> Printf.sprintf "a%d" i) in
+  let arrow_of ps =
+    join
+      ""
+      (List.map (fun p -> Printf.sprintf "(Gdecl_rt.Path.t -> Gdecl_rt.Value.t -> '%s) -> " p) ps)
+  in
+  let fields_vals fs =
+    join "; " (List.map (fun (f, t) -> Printf.sprintf "%s r.%s" (to_v t) (fname f)) fs)
+  in
+  let vars_n n = List.init n (fun i -> Printf.sprintf "a%d" i) in
+  let list_pat vars = Printf.sprintf "[ %s ]" (join "; " vars) in
+  let build_record ?(ctor = "") fs vars path =
+    seq
+      (List.map2
+         (fun (f, t) x ->
+            "d_" ^ f, Printf.sprintf "%s (Gdecl_rt.Path.field %S %s) %s" (of_v t) f path x)
+         fs
+         vars)
+      (ctor
+       ^ " { "
+       ^ join "; " (List.map (fun (f, _) -> Printf.sprintf "%s = d_%s" (fname f) f) fs)
+       ^ " }")
+  in
   List.iter
     (fun (d : S.data) ->
-      let ty =
-        match d.d_params with
-        | [] -> tname d.d_name
-        | ps -> "(" ^ join ", " (List.map (fun p -> "'" ^ p) ps) ^ ") " ^ tname d.d_name
-      in
-      (* encode *)
-      p "%s %s_to_value%s =\n  fun ids %s ->\n" (fn ()) (tname d.d_name)
-        (poly_sig d.d_params
-           (Printf.sprintf "(int -> int) -> %s%s -> R.Value.t" (arrow_to d.d_params) ty))
-        (conv_to_params d.d_params);
-      (match d.d_body with
-      | S.Record [] -> p "    fun () -> R.Value.Arr []\n"
-      | Record fs -> p "    fun r -> R.Value.Arr [ %s ]\n" (fields_vals fs)
-      | Sum vs ->
+       let ty =
+         match d.d_params with
+         | [] -> tname d.d_name
+         | ps -> "(" ^ join ", " (List.map (fun p -> "'" ^ p) ps) ^ ") " ^ tname d.d_name
+       in
+       let encode_type =
+         poly
+           d.d_params
+           (Printf.sprintf "(int -> int) -> %s%s -> Gdecl_rt.Value.t" (arrow_to d.d_params) ty)
+       in
+       let encoders = join " " (List.map (fun p -> "cv_" ^ p) d.d_params) in
+       Buffer.add_string
+         b
+         {%string|%{fn ()} %{tname d.d_name}_to_value%{encode_type} =
+  fun ids %{encoders} ->
+|};
+       (match d.d_body with
+        | S.Record [] -> p "    fun () -> Gdecl_rt.Value.Arr []\n"
+        | Record fs ->
+          (* annotated, so two records that share a field name do not confuse the field lookup *)
+          let any =
+            match d.d_params with
+            | [] -> tname d.d_name
+            | ps -> "(" ^ join ", " (List.map (fun _ -> "_") ps) ^ ") " ^ tname d.d_name
+          in
+          p "    fun (r : %s) -> Gdecl_rt.Value.Arr [ %s ]\n" any (fields_vals fs)
+        | Sum vs ->
           p "    function\n";
           List.iteri
             (fun i (v : S.variant) ->
-              let tag = Printf.sprintf "R.Value.Int %dL" i in
-              match v.v_payload with
-              | Pos [] -> p "    | %s -> R.Value.Arr [ %s ]\n" v.v_name tag
-              | Pos ts ->
-                  let vars = bind_n (List.length ts) in
-                  p "    | %s (%s) -> R.Value.Arr [ %s; %s ]\n" v.v_name (join ", " vars) tag
-                    (join "; " (List.map2 (fun t x -> Printf.sprintf "%s %s" (to_v t) x) ts vars))
-              | Named fs -> p "    | %s r -> R.Value.Arr [ %s; %s ]\n" v.v_name tag (fields_vals fs))
+               let tag = Printf.sprintf "Gdecl_rt.Value.Int %dL" i in
+               match v.v_payload with
+               | Pos [] -> p "    | %s -> Gdecl_rt.Value.Arr [ %s ]\n" v.v_name tag
+               | Pos ts ->
+                 let vars = vars_n (List.length ts) in
+                 let arguments = join ", " vars in
+                 let values =
+                   join "; " (List.map2 (fun t x -> Printf.sprintf "%s %s" (to_v t) x) ts vars)
+                 in
+                 Buffer.add_string
+                   b
+                   [%string
+                     "    | %{v.v_name} (%{arguments}) -> Gdecl_rt.Value.Arr [ %{tag}; %{values} ]\n"]
+               | Named fs ->
+                 Buffer.add_string
+                   b
+                   [%string
+                     "    | %{v.v_name} r -> Gdecl_rt.Value.Arr [ %{tag}; %{fields_vals fs} ]\n"])
             vs);
-      (* decode *)
-      p "and %s_of_value%s =\n  fun tbl %s ->\n" (tname d.d_name)
-        (poly_sig d.d_params
-           (Printf.sprintf "tables -> %sR.Value.t -> %s" (arrow_of d.d_params) ty))
-        (conv_of_params d.d_params);
-      let build_fields fs vars =
-        join "; "
-          (List.map2 (fun (f, t) x -> Printf.sprintf "%s = %s %s" (fname f) (of_v t) x) fs vars)
-      in
-      (match d.d_body with
-      | S.Record [] ->
-          p "    function R.Value.Arr [] -> () | _ -> R.Conv.mismatch \"%s\"\n" d.d_name
-      | Record fs ->
-          let vars = bind_n (List.length fs) in
-          p "    function R.Value.Arr [ %s ] -> { %s } | _ -> R.Conv.mismatch \"%s\"\n"
-            (join "; " vars) (build_fields fs vars) d.d_name
-      | Sum vs ->
-          p "    function\n";
+       let decode_type =
+         poly
+           d.d_params
+           (Printf.sprintf
+              "_tables -> %sGdecl_rt.Path.t -> Gdecl_rt.Value.t -> %s"
+              (arrow_of d.d_params)
+              ty)
+       in
+       let decoders = join " " (List.map (fun p -> "cd_" ^ p) d.d_params) in
+       Buffer.add_string
+         b
+         {%string|and %{tname d.d_name}_of_value%{decode_type} =
+  fun tbl %{decoders} path v ->
+|};
+       (match d.d_body with
+        | S.Record [] ->
+          p "    (match Gdecl_rt.Conv.items ~what:\"record of 0 fields\" path 0 v with _ -> ())\n"
+        | Record fs ->
+          let n = List.length fs in
+          let vars = vars_n n in
+          Buffer.add_string
+            b
+            {%string|    (match Gdecl_rt.Conv.items ~what:"record of %{n#Int} fields" path %{n#Int} v with
+     | %{list_pat vars} -> %{build_record fs vars "path"}
+     | _ -> assert false)
+|}
+        | Sum vs ->
+          p
+            "    (match Gdecl_rt.Conv.variant ~name:%S ~count:%d path v with\n"
+            d.d_name
+            (List.length vs);
           List.iteri
             (fun i (v : S.variant) ->
-              let head = Printf.sprintf "R.Value.Arr (R.Value.Int %dL :: rest)" i in
-              match v.v_payload with
-              | Pos [] -> p "    | %s -> %s\n" head v.v_name
-              | Pos ts ->
-                  let vars = bind_n (List.length ts) in
-                  p
-                    "    | %s -> (match rest with [ %s ] -> %s (%s) | _ -> R.Conv.mismatch \"%s\")\n"
-                    head (join "; " vars) v.v_name
-                    (join ", " (List.map2 (fun t x -> Printf.sprintf "%s %s" (of_v t) x) ts vars))
-                    v.v_name
-              | Named fs ->
-                  let vars = bind_n (List.length fs) in
-                  p
-                    "    | %s -> (match rest with [ %s ] -> %s { %s } | _ -> R.Conv.mismatch \"%s\")\n"
-                    head (join "; " vars) v.v_name (build_fields fs vars) v.v_name)
+               let cpath = Printf.sprintf "(Gdecl_rt.Path.field %S path)" v.v_name in
+               let n =
+                 match v.v_payload with
+                 | Pos ts -> List.length ts
+                 | Named fs -> List.length fs
+               in
+               let vars = vars_n n in
+               p
+                 "     | (%d, rest) -> (match Gdecl_rt.Conv.arity ~ctor:%S ~expected:%d path rest \
+                  with\n"
+                 i
+                 v.v_name
+                 n;
+               match v.v_payload with
+               | Pos [] -> p "        | _ -> %s)\n" v.v_name
+               | Pos ts ->
+                 p
+                   "        | %s -> %s\n        | _ -> assert false)\n"
+                   (list_pat vars)
+                   (seq
+                      (List.mapi
+                         (fun k (t, x) ->
+                            ( Printf.sprintf "d%d" k
+                            , [%string "%{of_v t} (Gdecl_rt.Path.index %{k#Int} %{cpath}) %{x}"] ))
+                         (List.combine ts vars))
+                      (Printf.sprintf
+                         "%s (%s)"
+                         v.v_name
+                         (join ", " (List.mapi (fun k _ -> Printf.sprintf "d%d" k) ts))))
+               | Named fs ->
+                 p
+                   "        | %s -> %s\n        | _ -> assert false)\n"
+                   (list_pat vars)
+                   (build_record ~ctor:v.v_name fs vars cpath))
             vs;
-          p "    | _ -> R.Conv.mismatch \"%s\"\n" d.d_name);
-      p "\n")
+          p "     | _ -> assert false)\n");
+       p "\n")
     s.datas;
-  List.iter
-    (fun (n : S.node) ->
-      let t = tag_of n.n_name in
-      p "%s %s_to_value ids (r : %s) : R.Value.t =\n  R.Value.Arr (R.Value.Int %dL :: [ %s ])\n"
-        (fn ()) (tname n.n_name) (bname n.n_name) t (fields_vals n.n_fields);
-      let vars = bind_n (List.length n.n_fields) in
-      p
-        "and %s_of_value tbl : R.Value.t -> %s = function\n\
-        \  | R.Value.Arr (_ :: [ %s ]) -> %s\n\
-        \  | _ -> R.Conv.mismatch \"%s\"\n\n"
-        (tname n.n_name) (bname n.n_name) (join "; " vars)
-        (match n.n_fields with
-        | [] -> "()"
-        | fs ->
-            "{ "
-            ^ join "; "
-                (List.map2
-                   (fun (f, ty) x -> Printf.sprintf "%s = %s %s" (fname f) (of_v ty) x)
-                   fs vars)
-            ^ " }")
-        n.n_name)
-    nodes;
-  (* ---- schema ---- *)
-  p
-    "let schema_text = {xport|%s|xport}\n\n\
-     let schema =\n\
-    \  lazy (match R.Schema.of_sexp schema_text with Result.Ok s -> s | Result.Error e -> failwith \
-     e)\n\n"
-    (S.to_sexp s);
-  (* ---- graph ---- *)
-  let root_ty = tname s.root in
-  p "module Graph = struct\n  type t =\n    { root : %s\n" root_ty;
-  List.iter (fun (n : S.node) -> p "    ; %s : %s array\n" (tname n.n_name) (tname n.n_name)) nodes;
-  p "    }\n\n  let root g = g.root\n\n";
-  p "  (* Canonical form: nodes grouped by type in schema order, creation order within a type. *)\n";
-  p
-    "  let to_value (g : t) : R.Value.t =\n\
-    \    let canon = Hashtbl.create 64 in\n\
-    \    let next = ref 0 in\n";
-  List.iter
-    (fun (n : S.node) ->
-      p "    Array.iter (fun h -> Hashtbl.replace canon (R.Handle.id h) !next; incr next) g.%s;\n"
-        (tname n.n_name))
-    nodes;
-  p "    let ids i = Hashtbl.find canon i in\n    let nodes =\n      List.concat\n        [ ";
-  p "%s"
-    (join "\n        ; "
-       (List.map
-          (fun (n : S.node) ->
-            Printf.sprintf
-              "List.map (fun h -> %s_to_value ids (R.Handle.force h)) (Array.to_list g.%s)"
-              (tname n.n_name) (tname n.n_name))
-          nodes));
-  p
-    "\n\
-    \        ]\n\
-    \    in\n\
-    \    R.Value.Arr [ R.Value.Str %S; R.Value.Int (Int64.of_int (ids (R.Handle.id g.root))); \
-     R.Value.Arr nodes ]\n\n"
-    s.name;
-  p
-    "  let decode (v : R.Value.t) : t =\n\
-    \    let name, root, nodes = match v with R.Value.Arr [ _; R.Value.Int r; R.Value.Arr ns ] -> \
-     ((), Int64.to_int r, ns) | _ -> R.Conv.mismatch \"document\" in\n\
-    \    ignore name;\n";
-  p
-    "    let nodes = Array.of_list nodes in\n\
-    \    let tag i = match nodes.(i) with R.Value.Arr (R.Value.Int t :: _) -> Int64.to_int t | _ \
-     -> -1 in\n";
-  p "    let tbl = { idx = Array.make (Array.length nodes) 0; %s } in\n"
-    (join "; " (List.map (fun (n : S.node) -> tname n.n_name ^ " = [||]") nodes));
-  p
-    "    let counts = Array.make %d 0 in\n\
-    \    Array.iteri (fun i _ -> let t = tag i in tbl.idx.(i) <- counts.(t); counts.(t) <- \
-     counts.(t) + 1) nodes;\n"
-    (List.length nodes);
-  List.iter
-    (fun (n : S.node) ->
-      let t = tag_of n.n_name in
-      p
-        "    tbl.%s <- Array.of_list (List.filter_map (fun i -> if tag i = %d then Option.Some \
-         (R.Handle.make ~id:i (fun () -> %s_of_value tbl nodes.(i))) else Option.None) (List.init \
-         (Array.length nodes) Fun.id));\n"
-        (tname n.n_name) t (tname n.n_name))
-    nodes;
-  p "    let g = { root = tbl.%s.(tbl.idx.(root))" root_ty;
-  List.iter (fun (n : S.node) -> p "; %s = tbl.%s" (tname n.n_name) (tname n.n_name)) nodes;
-  p " } in\n";
-  List.iter
-    (fun (n : S.node) ->
-      p "    Array.iter (fun h -> ignore (R.Handle.force h)) g.%s;\n" (tname n.n_name))
-    nodes;
-  p "    g\n\n";
-  p
-    "  let of_value (v : R.Value.t) : (t, string list) result =\n\
-    \    match R.Validate.check (Lazy.force schema) v with\n\
-    \    | [] -> (try Result.Ok (decode v) with R.Conv.Mismatch m -> Result.Error [ \"decode: \" ^ \
-     m ])\n\
-    \    | errs -> Result.Error errs\n\n";
-  p
-    "  let to_cbor g = R.Value_cbor.to_string (to_value g)\n\
-    \  let to_sexp g = R.Value_sexp.to_string_pretty (to_value g)\n\n";
-  p
-    "  let of_cbor s = match R.Value_cbor.of_string s with Result.Error e -> Result.Error [ e ] | \
-     Result.Ok v -> of_value v\n";
-  p
-    "  let of_sexp s = match R.Value_sexp.of_string s with Result.Error e -> Result.Error [ e ] | \
-     Result.Ok v -> of_value v\n\
-     end\n\n";
-  (* ---- builder ---- *)
-  p "module Builder = struct\n  type t =\n    { mutable next : int\n";
-  List.iter
-    (fun (n : S.node) ->
-      p "    ; mutable %s : %s list (* newest first *)\n" (tname n.n_name) (tname n.n_name))
-    nodes;
-  p "    }\n\n  let create () = { next = 0; %s }\n\n"
-    (join "; " (List.map (fun (n : S.node) -> tname n.n_name ^ " = []") nodes));
-  List.iter
-    (fun (n : S.node) ->
-      let t = tname n.n_name in
-      let sn = snake n.n_name in
-      p
-        "  let declare_%s b : %s =\n\
-        \    let h = R.Handle.pending ~id:b.next in\n\
-        \    b.next <- b.next + 1;\n\
-        \    b.%s <- h :: b.%s;\n\
-        \    h\n\n"
-        sn t t t;
-      p "  let define_%s (_ : t) (h : %s) (body : %s) = R.Handle.define h body\n\n" sn t
-        (bname n.n_name))
-    nodes;
-  p
-    "  (* Checks everything declared was defined, runs the schema's invariants and freezes into an \
-     immutable Graph. *)\n";
-  p
-    "  let finish (b : t) ~(root : %s) : (Graph.t, string list) result =\n\
-    \    let undefined =\n\
-    \      List.concat\n\
-    \        [ "
-    root_ty;
-  p "%s"
-    (join "\n        ; "
-       (List.map
-          (fun (n : S.node) ->
-            Printf.sprintf
-              "List.filter_map (fun h -> if R.Handle.is_defined h then Option.None else \
-               Option.Some (Printf.sprintf \"%s#%%d: declared but never defined\" (R.Handle.id \
-               h))) (List.rev b.%s)"
-              n.n_name (tname n.n_name))
-          nodes));
-  p
-    "\n\
-    \        ]\n\
-    \    in\n\
-    \    if undefined <> [] then Result.Error undefined\n\
-    \    else\n\
-    \      Graph.of_value (Graph.to_value { Graph.root = root%s })\n\
-     end\n"
-    (join ""
-       (List.map
-          (fun (n : S.node) ->
-            Printf.sprintf "; %s = Array.of_list (List.rev b.%s)" (tname n.n_name) (tname n.n_name))
-          nodes));
-  Buffer.contents b
+  List.iteri
+    (fun i (n : S.node) ->
+       Buffer.add_string
+         b
+         {%string|%{fn ()} %{tname n.n_name}_to_value ids (r : %{bname n.n_name}) : Gdecl_rt.Value.t =
+  Gdecl_rt.Value.Arr (Gdecl_rt.Value.Int %{i#Int}L :: [ %{fields_vals n.n_fields} ])
+|};
+       let nf = List.length n.n_fields in
+       let vars = vars_n nf in
+       let decoded = if nf = 0 then "()" else build_record n.n_fields vars "path" in
+       Buffer.add_string
+         b
+         {%string|and %{tname n.n_name}_of_value tbl : Gdecl_rt.Path.t -> Gdecl_rt.Value.t -> %{bname n.n_name} = fun path v ->
+  match Gdecl_rt.Conv.node ~fields:%{nf#Int} path v with
+  | %{list_pat vars} -> %{decoded}
+  | _ -> assert false
