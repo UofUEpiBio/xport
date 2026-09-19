@@ -524,3 +524,294 @@ using gdecl::from_value;
 	}
 	return static_cast<%{d.d_name}>(parts->tag);
 }
+
+|})
+       else (
+         Buffer.add_string
+           b
+           {%string|%{tmpl d.d_params}inline std::optional<%{self}> from_value(%{dec_sig self}) {
+|};
+         (match d.d_body with
+          | S.Record fs ->
+            let n = List.length fs in
+            Buffer.add_string
+              b
+              {%string|	const auto items = d.items("record of %{n#Int} fields", %{n#Int}, v);
+	if (!items) {
+		return std::nullopt;
+	}
+|};
+            read_fields
+              ~ty:(cxx_ty_in d)
+              ~src:(fun i -> Printf.sprintf "(*items)[%d]" i)
+              ~scope:field_scope
+              fs;
+            p "\treturn %s {%s};\n" self (moved fs)
+          | Sum vs ->
+            Buffer.add_string
+              b
+              {%string|	const auto parts = d.variant("%{d.d_name}", %{(List.length vs)#Int}, v);
+	if (!parts) {
+		return std::nullopt;
+	}
+	switch (parts->tag) {
+|};
+            List.iteri
+              (fun i (v : S.variant) ->
+                 let fs = payload_fields v.v_payload in
+                 Buffer.add_string
+                   b
+                   {%string|	case %{i#Int}: {
+		auto ctor = d.field("%{v.v_name}");
+|};
+                 Buffer.add_string
+                   b
+                   {%string|		if (!d.arity("%{v.v_name}", %{(List.length fs)#Int}, *parts)) {
+			return std::nullopt;
+		}
+|};
+                 let scope =
+                   match v.v_payload with
+                   | S.Named _ -> field_scope
+                   | Pos _ -> fun _ i -> Printf.sprintf "d.index(%d)" i
+                 in
+                 let sub = Buffer.create 256 in
+                 let save = Buffer.contents b in
+                 Buffer.clear b;
+                 read_fields
+                   ~ty:(cxx_ty_in d)
+                   ~src:(fun i -> Printf.sprintf "parts->fields[%d]" i)
+                   ~scope
+                   fs;
+                 Buffer.add_buffer sub b;
+                 Buffer.clear b;
+                 Buffer.add_string b save;
+                 String.split_on_char '\n' (Buffer.contents sub)
+                 |> List.iter (fun l -> if l <> "" then p "\t%s\n" l);
+                 Buffer.add_string
+                   b
+                   {%string|		return %{self} {%{self}::%{v.v_name} {%{moved fs}}};
+	}
+|})
+              vs;
+            p "\t}\n\tstd::unreachable();\n");
+         p "}\n\n"))
+    s.datas;
+  List.iter
+    (fun (n : S.node) ->
+       Buffer.add_string
+         b
+         {%string|inline std::optional<%{n.n_name}> from_value(%{dec_sig n.n_name}) {
+|};
+       p
+         {|	const auto items = d.node_fields(%d, v);
+	if (!items) {
+		return std::nullopt;
+	}
+|}
+         (List.length n.n_fields);
+       read_fields
+         ~ty:cxx_ty
+         ~src:(fun i -> Printf.sprintf "(*items)[%d]" i)
+         ~scope:field_scope
+         n.n_fields;
+       Buffer.add_string
+         b
+         {%string|	return %{n.n_name} {%{moved n.n_fields}};
+}
+
+|})
+    s.nodes;
+  let acyclic_checks prefix =
+    List.iter
+      (fun (nd : S.node) ->
+         List.iter
+           (fun f ->
+              Buffer.add_string
+                b
+                {%string|		for (const auto &scc : gdecl::cycles(%{prefix}%{snake nd.n_name}_, [](const %{nd.n_name} &r) { return gdecl::ref_ids(r.%{esc f}); })) {
+			for (uint32_t id : scc) {
+				errs.push_back(gdecl::Problem {.kind = gdecl::Problem::Kind::Cycle, .node_type = "%{nd.n_name}", .id = id, .field = "%{f}", .cycle = scc});
+			}
+		}
+|})
+           nd.n_acyclic)
+      s.nodes
+  in
+  p "class Builder : public gdecl::BuilderBase {\n";
+  List.iter (fun (n : S.node) -> p "\tgdecl::Table<%s> %s_;\n" n.n_name (snake n.n_name)) s.nodes;
+  p "\npublic:\n";
+  List.iter
+    (fun (n : S.node) ->
+       let sn = snake n.n_name in
+       Buffer.add_string
+         b
+         {%string|	[[nodiscard]] gdecl::Declared<%{n.n_name}> declare_%{sn}() {
+		auto d = make<%{n.n_name}>(next_++);
+		%{sn}_.declare(d.ref.id());
+		return d;
+	}
+|};
+       Buffer.add_string
+         b
+         [%string
+           "\tvoid define_%{sn}(gdecl::Ticket<%{n.n_name}> &&ticket, %{n.n_name} body) { \
+            %{sn}_.define(take(std::move(ticket)), std::move(body)); }\n\n"])
+    s.nodes;
+  p "\t[[nodiscard]] gdecl::Result<gdecl::Value> finish(gdecl::Ref<%s> root) const {\n" s.root;
+  p "\t\tgdecl::Problems errs;\n";
+  List.iter
+    (fun (nd : S.node) -> p "\t\t%s_.note_undefined(\"%s\", errs);\n" (snake nd.n_name) nd.n_name)
+    s.nodes;
+  p
+    {|		if (!errs.empty()) {
+			return std::unexpected(std::move(errs));
+		}
+|};
+  acyclic_checks "";
+  p
+    {|		if (!errs.empty()) {
+			return std::unexpected(std::move(errs));
+		}
+|};
+  p
+    {|		gdecl::Canon c;
+		c.owner = owner();
+		c.index.assign(next_, -1);
+		int64_t n = 0;
+|};
+  List.iter (fun (nd : S.node) -> p "\t\t%s_.number(c, n);\n" (snake nd.n_name)) s.nodes;
+  p "\t\tgdecl::Array nodes;\n";
+  List.iter (fun (nd : S.node) -> p "\t\t%s_.append_nodes(c, nodes);\n" (snake nd.n_name)) s.nodes;
+  p
+    {|		gdecl::Value doc {gdecl::Array {gdecl::Value {std::string(%S)}, to_value(c, root), gdecl::Value {std::move(nodes)}}};
+		if (!c.problems.empty()) {
+			return std::unexpected(std::move(c.problems));
+		}
+		return doc;
+	}
+
+|}
+    s.name;
+  p
+    {|	[[nodiscard]] gdecl::Result<std::string> finish_cbor(gdecl::Ref<%s> root) const {
+		return finish(root).and_then([](const gdecl::Value &doc) { return gdecl::to_cbor(doc); });
+	}
+};
+
+|}
+    s.root;
+  let root_ty = s.root in
+  p "class Graph : public gdecl::GraphBase {\n";
+  List.iter (fun (n : S.node) -> p "\tgdecl::Table<%s> %s_;\n" n.n_name (snake n.n_name)) s.nodes;
+  Buffer.add_string
+    b
+    {%string|	gdecl::Ref<%{root_ty}> root_;
+
+	Graph(uint32_t owner, gdecl::Ref<%{root_ty}> root)
+	    : GraphBase(owner)
+	    , root_(root) {
+	}
+
+public:
+|};
+  let count = List.length s.nodes in
+  p
+    "\t[[nodiscard]] static gdecl::Read<Graph> of_value(const gdecl::Value &doc) {\n\
+     \t\tstatic constexpr std::array<std::string_view, %d> names {%s};\n\
+     \t\tauto header = gdecl::read_document(doc, %S, names);\n\
+     \t\tif (!header) {\n\
+     \t\t\treturn std::unexpected(std::move(header.error()));\n\
+     \t\t}\n\
+     \t\tgdecl::Decoder d(names, std::move(header->tags));\n\
+     \t\tconst auto root = [&] {\n\
+     \t\t\tauto here = d.at(\"root\");\n\
+     \t\t\treturn from_value(d, *header->root, gdecl::As<gdecl::Ref<%s>> {});\n\
+     \t\t}();\n\
+     \t\tif (!root) {\n\
+     \t\t\treturn std::unexpected(d.take_errors());\n\
+     \t\t}\n\
+     \t\tGraph g(d.owner(), *root);\n\
+     \t\tfor (size_t i = 0; i < d.node_count(); i++) {\n\
+     \t\t\tswitch (d.tag_of(i)) {\n"
+    count
+    (join ", " (List.map (fun (n : S.node) -> Printf.sprintf "\"%s\"" n.n_name) s.nodes))
+    s.name
+    root_ty;
+  List.iteri
+    (fun i (n : S.node) ->
+       Buffer.add_string
+         b
+         {%string|			case %{i#Int}:
+				g.%{snake n.n_name}_.declare(static_cast<uint32_t>(i));
+				break;
+|})
+    s.nodes;
+  p
+    {|			}
+		}
+		for (size_t i = 0; i < d.node_count(); i++) {
+			switch (d.tag_of(i)) {
+|};
+  List.iteri
+    (fun i (n : S.node) ->
+       p
+         "\t\t\tcase %d: {\n\
+          \t\t\t\tauto here = d.at(\"%s#\" + std::to_string(i));\n\
+          \t\t\t\tif (auto body = from_value(d, header->nodes[i], gdecl::As<%s> {})) {\n\
+          \t\t\t\t\tg.%s_.define(static_cast<uint32_t>(i), std::move(*body));\n\
+          \t\t\t\t}\n\
+          \t\t\t\tbreak;\n\
+          \t\t\t}\n"
+         i
+         n.n_name
+         n.n_name
+         (snake n.n_name))
+    s.nodes;
+  p
+    {|			}
+		}
+		gdecl::ReadErrors errors = d.take_errors();
+		if (!errors.empty()) {
+			return std::unexpected(std::move(errors));
+		}
+		gdecl::Problems errs;
+|};
+  acyclic_checks "g.";
+  p
+    "\t\tfor (const gdecl::Problem &e : errs) {\n\
+     \t\t\terrors.push_back(gdecl::to_string(e));\n\
+     \t\t}\n\
+     \t\tif (!errors.empty()) {\n\
+     \t\t\treturn std::unexpected(std::move(errors));\n\
+     \t\t}\n\
+     \t\treturn g;\n\
+     \t}\n\n\
+     \t[[nodiscard]] static gdecl::Read<Graph> of_cbor(std::string_view bytes) {\n\
+     \t\tauto doc = gdecl::from_cbor(bytes);\n\
+     \t\tif (!doc) {\n\
+     \t\t\treturn std::unexpected(gdecl::ReadErrors {std::move(doc.error())});\n\
+     \t\t}\n\
+     \t\treturn of_value(*doc);\n\
+     \t}\n\n\
+     \t[[nodiscard]] gdecl::Ref<%s> root() const { return root_; }\n\n"
+    root_ty;
+  List.iter
+    (fun (n : S.node) ->
+       let sn = snake n.n_name in
+       Buffer.add_string
+         b
+         {%string|	[[nodiscard]] const %{n.n_name} &operator[](gdecl::Ref<%{n.n_name}> r) const { return %{sn}_.get(checked(r.owner(), r.id())); }
+	[[nodiscard]] std::vector<gdecl::Ref<%{n.n_name}>> all_%{sn}() const {
+		std::vector<gdecl::Ref<%{n.n_name}>> out;
+		for (uint32_t id : %{sn}_.ids) {
+			out.push_back(make_ref<%{n.n_name}>(id));
+		}
+		return out;
+	}
+|})
+    s.nodes;
+  p "};\n\n";
+  Buffer.add_string
+    b
+    {%string|} // namespace %{ns}
