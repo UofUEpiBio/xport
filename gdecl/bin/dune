@@ -1,3 +1,19 @@
 (executable
  (name gdecl_cli)
- (libraries gdecl gdecl_rt gdecl_backend_ocaml gdecl_backend_cxx))
+ (modules gdecl_cli)
+ (libraries
+  core
+  core_unix.command_unix
+  gdecl
+  gdecl_schema
+  gdecl_backend_ocaml
+  gdecl_backend_cxx)
+ (preprocess
+  (pps ppx_jane)))
+
+(executable
+ (name gdeclq)
+ (modules gdeclq)
+ (libraries core core_unix.command_unix gdecl gdecl_schema gdecl_rt yojson)
+ (preprocess
+  (pps ppx_jane)))

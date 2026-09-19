@@ -40,3 +40,8 @@ let gen =
          Printf.eprintf "%s:%d:%d: error: %s\n" file line col m;
          exit 1)
 ;;
+
+let () =
+  Command_unix.run
+    (Command.group ~summary:"check schemas and generate code" [ "check", check; "gen", gen ])
+;;
