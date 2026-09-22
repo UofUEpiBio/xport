@@ -1,0 +1,8 @@
+; The header must be strict C99 (no extensions, R's toolchain compiles it), also valid C++23, and its helpers must work.
+
+(rule
+ (alias runtest)
+ (deps %{dep:../xport_abi.h} abi_smoke.c check_cxx.cpp)
+ (action
+  (system
+   "cc -std=c99 -pedantic -Wall -Wextra -Werror -I.. abi_smoke.c -o abi_smoke && ./abi_smoke && c++ -std=c++23 -Wall -Wextra -Werror -I.. -fsyntax-only check_cxx.cpp")))
