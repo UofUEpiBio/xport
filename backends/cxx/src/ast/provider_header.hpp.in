@@ -1,0 +1,3 @@
+#pragma once
+
+inline constexpr char xport_provider_header[] = R"xport_header(@XPORT_PROVIDER_HEADER@)xport_header";
