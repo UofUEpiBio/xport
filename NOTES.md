@@ -11,3 +11,7 @@ TODO
 - [ ] extract.cpp
 - [ ] gad schema
 - [ ] figure out how to name overloads
+- [x] abi header
+- [ ] callbacks: who owns the closure?
+- [ ] move abi/ and backends/cxx under xport/ once it builds
+- shim_emit is getting huge, split by form?
