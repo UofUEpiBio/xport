@@ -359,3 +359,226 @@ static void inference_table() {
               "the borrowed raw member-pointer convention produces no extra warning");
     }
 }
+
+static Plan plan_of(const Options &o, const Selection &s) {
+    auto plan = make_plan(o, s);
+    if (!plan) {
+        std::fprintf(stderr, "plan: %s\n", plan.error().c_str());
+        std::exit(1);
+    }
+
+    return std::move(*plan);
+}
+
+static void gad_checks() {
+    Model m;
+    m.function("add", {}, {Model::use(m.f64), Model::use(m.f64)}, m.f64);
+    m.function("count", {}, {}, m.i32);
+    m.function("reset", {}, {}, m.unit);
+    const Options o = options();
+    Selection s = select(o, std::move(m.e));
+    infer(s.model);
+    const Plan plan = plan_of(o, s);
+    auto cbor = build_gad_cbor(plan);
+    check(cbor.has_value(), "GAD builds");
+    if (!cbor) {
+        return;
+    }
+
+    auto graph = gad::Graph::of_cbor(*cbor);
+    check(graph.has_value(), "the generated reader accepts the frontend's GAD");
+    if (!graph) {
+        return;
+    }
+
+    const gad::Api &api = (*graph)[graph->root()];
+    check(api.library == "toy" && api.shim_header == "xp_toy.h" && api.functions.size() == 3,
+          "api header");
+    check(api.types.size() == 3, "f64, i32 and void are one node each, shared by every use");
+    const gad::Function &add = (*graph)[api.functions[0]];
+    check(add.name == "add" && add.shim_symbol == plan.symbols[0] && add.params.size() == 2 &&
+          add.params[0].ty.ty == add.params[1].ty.ty && add.params[0].ty.ty == add.ret.ty,
+          "add: symbol is data, its three f64 uses share a node");
+    check(add.origin.decided_by == gad::Decider::Inferred && add.origin.loc == "toy.h:3",
+          "origin");
+    check(add.params[0].dir == gad::Direction::In && !add.params[0].ty.why.because.empty(),
+          "every use carries its access and the reason");
+    check(std::holds_alternative<gad::TypeKind::Unit>(
+          (*graph)[(*graph)[api.functions[2]].ret.ty].kind.v),
+          "void result");
+}
+
+static void sharing_checks() {
+    Model m;
+    const int view = m.add_type(Kind::String, "std::string_view");
+    m.e.types[static_cast<size_t>(view)].view = true;
+    const int opt_str =
+        m.add_type(Kind::Optional, "std::optional<std::string>", Dtype::I32, {m.str});
+    const int opt_view =
+        m.add_type(Kind::Optional, "std::optional<std::string_view>", Dtype::I32, {view});
+    m.function("f", {},
+           {Model::use(m.str), Model::use(view), Model::use(opt_str), Model::use(opt_view)},
+           m.unit);
+    const Options o = options();
+    Selection s = select(o, std::move(m.e));
+    infer(s.model);
+    const Plan plan = plan_of(o, s);
+    check(plan.gad_of[static_cast<size_t>(m.str)] == plan.gad_of[static_cast<size_t>(view)],
+          "string and string_view share a type");
+    check(plan.gad_of[static_cast<size_t>(opt_str)] ==
+          plan.gad_of[static_cast<size_t>(opt_view)],
+          "so do the optionals of them");
+    const std::string header = layer2_header(plan);
+    check(header.find("xp_toy__opt0") != std::string::npos &&
+          header.find("xp_toy__opt1") == std::string::npos,
+          "the shared optional is declared once");
+}
+
+static void config_checks() {
+    config::Builder b;
+    auto [root, ticket] = b.declare_settings();
+    b.define_settings(std::move(ticket),
+              config::Settings{"toy",
+                       config::Input{config::Input::Header{"/p/toy.h"}},
+                       {"-Ix"},
+                       {"/p"},
+                       {"detail"},
+                       config::ExceptionNames::PreferRtti});
+    auto cbor = b.finish_cbor(root);
+    check(cbor.has_value(), "config builds");
+    if (!cbor) {
+        return;
+    }
+
+    auto o = options_from_config(*cbor);
+    check(o && o->library == "toy" && o->header_mode && o->input == "/p/toy.h" &&
+          o->flags == std::vector<std::string>{"-Ix"} &&
+          o->include_roots == std::vector<std::string>{"/p"} &&
+          o->exclude_namespaces == std::vector<std::string>{"detail"} &&
+          o->exception_names == ExceptionNames::PreferRtti,
+          "Config reads back into Options");
+    config::Builder c;
+    auto [croot, cticket] = c.declare_settings();
+    c.define_settings(
+        std::move(cticket),
+        config::Settings{"toy",
+                 config::Input{config::Input::CompileCommands{"/b/cc.json"}},
+                 {},
+                 {"/p"},
+                 {},
+                 config::ExceptionNames::Hardcoded});
+    auto commands = options_from_config(c.finish_cbor(croot).value_or(""));
+    check(commands && !commands->header_mode && commands->input == "/b/cc.json" &&
+          commands->exception_names == ExceptionNames::Hardcoded,
+          "compile_commands input");
+    const auto bad = options_from_config("not cbor");
+    check(!bad && bad.error().find("invalid") != std::string::npos,
+          "a bad document is an error");
+}
+
+static void shim_checks() {
+    Model m;
+    m.function("add", {"m"}, {Model::use(m.f64), Model::use(m.f64)}, m.f64);
+    m.function("count", {}, {}, m.i32);
+    m.function("flag", {}, {Model::use(m.boolean)}, m.boolean);
+    m.function("greet", {}, {Model::use(m.str, Form::ConstLRef)}, m.str);
+    m.function("bump", {}, {Model::use(m.i32, Form::LRef)}, m.unit);
+    const Options o = options();
+    Selection s = select(o, std::move(m.e));
+    infer(s.model);
+    const Plan plan = plan_of(o, s);
+    const auto &fs = s.model.functions; // sorted by name: bump, count, flag, greet, m::add
+    check(fs[0].name == "bump" && fs[4].name == "add", "sorted");
+    const std::string h = layer2_header(plan);
+    check(h.find("xp_status " + plan.symbols[4] +
+             "(double a0, double a1, double *out, xp_error **err);") != std::string::npos,
+          "layer 2 prototype for add (scalars by value, result through out, "
+          "trailing err)");
+    check(h.find("xp_status " + plan.symbols[1] + "(int32_t *out, xp_error **err);") !=
+          std::string::npos,
+          "layer 2: count takes no arguments");
+    check(h.find("xp_status " + plan.symbols[2] +
+             "(uint8_t a0, uint8_t *out, xp_error **err);") != std::string::npos,
+          "bool is uint8_t");
+    check(h.find("xp_status " + plan.symbols[3] +
+             "(xp_str a0, xp_str *out, xp_release *release, xp_error **err);") !=
+          std::string::npos,
+          "a string result comes with the release that frees what it views");
+    check(h.find("xp_status " + plan.symbols[0] +
+             "(int32_t a0, int32_t *out0, xp_error **err);") != std::string::npos,
+          "an in/out scalar goes in by value and comes back through out0, with "
+          "no release");
+    const std::string cpp = layer1_source(plan);
+    check(cpp.find("*out = static_cast<double>(::m::add(std::move(p0), "
+               "std::move(p1)));") != std::string::npos &&
+          cpp.find("auto p0 = static_cast<double>(a0);") != std::string::npos,
+          "layer 1 converts each argument and calls the qualified provider "
+          "function");
+    check(cpp.find("return xport::guard<xport::NameSource::PreferHardcoded>(err, "
+               "{}, [&] {") != std::string::npos &&
+          cpp.find("#include \"xport_cxx.hpp\"") != std::string::npos,
+          "layer 1 runs every call inside xport::guard, which turns exceptions "
+          "into errors");
+    check(cpp.find("#include \"toy.h\"") != std::string::npos &&
+          cpp.find("*out = static_cast<uint8_t>((::flag(std::move(p0))) ? 1 "
+               ": 0);") != std::string::npos,
+          "provider include, bool conversions");
+    check(cpp.find("*out = strings.copy(::greet(std::as_const(p0)));") != std::string::npos &&
+          cpp.find("*release = xport::release_of(std::move(box));") != std::string::npos,
+          "a string result is built in a box the consumer releases");
+    const auto files = shim_files(plan);
+    check(files.size() == 2 && files[0].path == "xp_toy.h" && files[1].path == "xp_toy.cpp",
+          "the frontend emits layer 2 and layer 1 only: the runtime headers are "
+          "the driver's");
+}
+
+static void exception_checks() {
+    Model m;
+    Function &f = m.function("risky", {}, {}, m.unit);
+    f.throws = {{"lib::Specific", "::lib::Specific"}, {"lib::Base", "::lib::Base"}};
+    Options o = options();
+    o.exception_names = ExceptionNames::Hardcoded;
+    Selection s = select(o, std::move(m.e));
+    infer(s.model);
+    const Plan plan = plan_of(o, s);
+    const std::string cpp = layer1_source(plan);
+    check(cpp.find("xport::guard<xport::NameSource::Hardcoded, ::lib::Specific, "
+               "::lib::Base>(err, { \"lib::Specific\", \"lib::Base\" }") !=
+          std::string::npos,
+          "the listed exception types are catch clauses, derived before base, "
+          "with their literal names");
+    check(cpp.find("#error") == std::string::npos, "no RTTI requirement unless asked for");
+    o.exception_names = ExceptionNames::Rtti;
+    check(layer1_source(plan_of(o, s)).find("#error") != std::string::npos,
+          "rtti mode refuses a shim compiled without RTTI");
+    auto cbor = build_gad_cbor(plan);
+    auto graph = gad::Graph::of_cbor(cbor.value_or(""));
+    check(graph.has_value(), "the GAD reads back");
+    if (graph) {
+        const gad::Api &api = (*graph)[graph->root()];
+        check((*graph)[api.functions[0]].throws ==
+              std::vector<std::string>{"lib::Specific", "lib::Base"},
+              "the GAD records the names");
+    }
+}
+
+static std::string refusal(const PointerSite &site, const char *configured,
+               const char *inline_facts = "") {
+    auto facts = parse_pointer_facts(configured);
+    auto stated = parse_pointer_facts(inline_facts);
+    if (!facts || !stated) {
+        return "bad facts";
+    }
+
+    // Supply the defaults explicitly to test validation in isolation.
+    if (!facts->nullable && !site.reference && facts->extent == ExtentKind::One) {
+        facts->nullable = true;
+    }
+
+    if (!facts->writable && !site.pointee_const) {
+        facts->writable = true;
+    }
+
+    auto resolved = assemble_pointer(site, *facts, *stated);
+    return resolved ? "" : resolved.error();
+}
