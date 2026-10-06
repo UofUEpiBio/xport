@@ -582,3 +582,268 @@ static std::string refusal(const PointerSite &site, const char *configured,
     auto resolved = assemble_pointer(site, *facts, *stated);
     return resolved ? "" : resolved.error();
 }
+
+static bool mentions(const std::string &text, const char *needle) {
+    return text.find(needle) != std::string::npos;
+}
+
+static void pointer_checks() {
+    check(parse_pointer_facts("extent:param:n, lifetime:object").has_value(),
+          "facts parse with spaces");
+    check(!parse_pointer_facts("extent:0").has_value() &&
+          !parse_pointer_facts("lifetime:later").has_value() &&
+          !parse_pointer_facts("speed:fast").has_value() &&
+          !parse_pointer_facts("extent").has_value(),
+          "bad facts are refused, not ignored");
+    auto entries =
+        parse_pointer_entries({"lib::f#xs#elem=extent:one", "lib::g#r=lifetime:call"});
+    check(entries && entries->size() == 2 && (*entries)[0].path == "elem" &&
+          (*entries)[1].path.empty(),
+          "configured entries split into declaration, parameter and path");
+    check(!parse_pointer_entries({"lib::f=extent:one"}).has_value(),
+          "an entry needs a parameter");
+
+    PointerSite site;
+    site.declaration = "lib::f";
+    site.where = "parameter 'xs'";
+    site.parameters = {"xs", "n"};
+    site.self_index = 0;
+    site.top_level_parameter = true;
+    site.pointee_const = true;
+    check(mentions(refusal(site, ""), "missing pointer fact 'extent'"),
+          "a pointer with no extent is refused");
+    check(mentions(refusal(site, "extent:one"), "missing pointer fact 'lifetime'"),
+          "an input pointer with no lifetime is refused");
+    check(refusal(site, "extent:one,lifetime:call").empty(),
+          "extent and lifetime are enough for a read-only pointer");
+    check(refusal(site, "extent:one", "lifetime:call").empty(), "facts combine across sources");
+    auto resolved = assemble_pointer(
+        site, *parse_pointer_facts("extent:one,nullable:true,lifetime:program"),
+        *parse_pointer_facts("lifetime:call"));
+    check(resolved && resolved->lifetime == Lifetime::Call &&
+          resolved->decided_by == RepresentationSource::Inline,
+          "an inline fact wins over a configured one");
+    resolved = assemble_pointer(
+        site, *parse_pointer_facts("extent:one,nullable:true,lifetime:call"), {});
+    check(resolved && resolved->decided_by == RepresentationSource::Config,
+          "a configured fact is attributed to the config");
+
+    PointerSite reference = site;
+    reference.reference = true;
+    check(mentions(refusal(reference, ""), "missing pointer fact 'lifetime'"),
+          "assembly requires a resolved reference lifetime");
+    resolved = assemble_pointer(reference, *parse_pointer_facts("lifetime:call"), {});
+    check(resolved && resolved->extent == ExtentKind::One && !resolved->nullable &&
+          resolved->lifetime == Lifetime::Call,
+          "the type establishes one non-null value and the contract supplies the lifetime");
+    check(mentions(refusal(reference, "nullable:true"), "cannot be nullable"),
+          "a reference cannot be made nullable");
+
+    PointerSite writable = site;
+    writable.pointee_const = false;
+    check(refusal(writable, "extent:one,lifetime:call").empty(),
+          "a lone writable pointer is unique by construction");
+    check(refusal(writable, "extent:one,lifetime:call", "writable:true").empty() &&
+          refusal(writable, "extent:one,lifetime:call,writable:false").empty(),
+          "a source can narrow mutability");
+    check(mentions(refusal(site, "extent:one,lifetime:call,writable:true"),
+               "contradicts the const pointee"),
+          "a source cannot widen it");
+    writable.has_object = true;
+    check(mentions(refusal(writable, "extent:one,lifetime:object"), "cannot outlive the call"),
+          "retained writable storage is refused");
+    site.has_object = false;
+    check(mentions(refusal(site, "extent:one,lifetime:object"), "lifetime:object needs"),
+          "object storage needs an object to hold it");
+    site.has_object = true;
+    check(refusal(site, "extent:one,lifetime:object").empty(), "and has it with a receiver");
+
+    PointerSite nested = writable;
+    nested.nested = true;
+    nested.top_level_parameter = false;
+    check(mentions(refusal(nested, "extent:one,lifetime:call"), "missing pointer fact 'alias'"),
+          "writable pointers in one value must say whether they alias");
+    check(refusal(nested, "extent:one,lifetime:call,alias:unique").empty(),
+          "alias:unique is accepted");
+    check(
+        mentions(refusal(nested, "extent:one,lifetime:call,alias:identity"), "alias:identity"),
+        "alias:identity is refused until the shim can honor it");
+    nested.pointee_const = true;
+    check(refusal(nested, "extent:one,lifetime:call").empty(),
+          "read-only pointers cannot alias observably");
+
+    PointerSite buffer = site;
+    check(mentions(refusal(buffer, "extent:param:missing,lifetime:call"),
+               "must name another parameter"),
+          "an extent parameter must exist");
+    resolved =
+        assemble_pointer(buffer, *parse_pointer_facts("extent:param:n,lifetime:call"), {});
+    check(resolved && resolved->param == 1 && !resolved->nullable,
+          "an extent parameter resolves to its index; a buffer is not null");
+    check(
+        mentions(refusal(buffer, "extent:3,lifetime:call,nullable:true"), "cannot be nullable"),
+        "a buffer is not nullable");
+    buffer.top_level_parameter = false;
+    check(mentions(refusal(buffer, "extent:param:n,lifetime:call"), "whole parameter"),
+          "a parameter extent only applies to a whole parameter");
+
+    PointerSite output = site;
+    output.input = false;
+    check(refusal(output, "extent:one").empty(),
+          "a read pointer needs no lifetime: it is copied");
+    check(mentions(refusal(output, "extent:one,lifetime:object"),
+               "lifetime:object is not possible"),
+          "and has no other");
+    output.pointee_const = false;
+    check(mentions(refusal(output, "extent:one"), "write-through"),
+          "a writable pointer into provider storage is refused");
+    check(refusal(output, "extent:one,writable:false").empty(),
+          "unless it is declared a snapshot");
+}
+
+static contracts::Schema toy_schema() {
+    contracts::Schema schema;
+    schema.noun = "toy";
+    schema.fields = {{"site.big", contracts::ValueType::Bool, {}},
+             {"site.kind",
+              contracts::ValueType::Choice,
+              {{"a", contracts::Value{std::string("a")}},
+               {"b", contracts::Value{std::string("b")}}}}};
+    contracts::FactDef size;
+    size.name = "size";
+    size.tags = {"small", "large"};
+    contracts::FactDef flag;
+    flag.name = "flag";
+    flag.type = contracts::ValueType::Bool;
+    flag.depends_on = {"size"};
+    flag.required = [](const contracts::Site &, const contracts::FactSet &) { return true; };
+    flag.missing = [](const contracts::Site &) {
+        return std::string("missing toy fact 'flag'");
+    };
+    // declared before size so the dependency, not the order, must put size first
+    schema.facts = {flag, size};
+    schema.constraints.push_back({"large-is-unflagged",
+                      [](const contracts::Site &, const contracts::FactSet &facts,
+                     const contracts::Origins &) -> std::optional<std::string> {
+                          const auto size = facts.find("size");
+                          const auto flag = facts.find("flag");
+                          if (size != facts.end() && flag != facts.end() &&
+                          std::get<std::string>(size->second) == "large" &&
+                          std::get<bool>(flag->second)) {
+                              return "a large value cannot be flagged";
+                          }
+                          return std::nullopt;
+                      }});
+    return schema;
+}
+
+static contracts::Site toy_site(bool big) {
+    contracts::Site site;
+    site.where = "toy site";
+    site.fields["site.big"] = contracts::Value{big};
+    site.fields["site.kind"] = contracts::Value{std::string("a")};
+    return site;
+}
+
+static void engine_checks() {
+    using contracts::Value;
+    auto engine = contracts::Engine::make(toy_schema());
+    check(engine && engine->order() == std::vector<std::string>{"size", "flag"},
+          "a fact resolves after the facts it depends on");
+    check(engine && engine
+                ->add_rules(contracts::Tier::Profile,
+                    {"p/flag: resolved.size == 'small' => flag:true",
+                     "p/large: site.big => size:large",
+                     "p/small: not site.big => size:small"})
+                .has_value(),
+          "rules that read a resolved fact load");
+    auto small = engine->resolve(toy_site(false), {});
+    check(small && small->facts.at("flag") == Value{true} &&
+          small->origins.at("flag").source == "p/flag" &&
+          small->origins.at("flag").kind == contracts::Origin::Kind::ProfileRule,
+          "a rule reads the fact resolved before it, and the origin names the rule");
+    auto large = engine->resolve(toy_site(true), {});
+    check(!large && large.error().find("missing toy fact 'flag'") != std::string::npos,
+          "an unknown fact is not false: no rule answered, so a required fact is missing");
+    auto stated = engine->resolve(toy_site(true), {{"annotation", {{"flag", Value{false}}}}});
+    check(stated && stated->facts.at("flag") == Value{false} &&
+          stated->origins.at("flag").kind == contracts::Origin::Kind::Explicit,
+          "an explicit false is a value");
+    auto conflict = engine->resolve(toy_site(true), {{"annotation", {{"flag", Value{true}}}}});
+    check(!conflict && conflict.error().find("toy site: a large value") == 0,
+          "a client constraint is reported at the site");
+    auto overridden = engine->resolve(
+        toy_site(false),
+        {{"annotation", {{"size", Value{std::string("large")}}}},
+         {"config", {{"size", Value{std::string("small")}}, {"flag", Value{false}}}}});
+    check(overridden && overridden->facts.at("size") == Value{std::string("large")} &&
+          overridden->origins.at("size").source == "annotation" &&
+          overridden->origins.at("flag").source == "config",
+          "layers win fact by fact, strongest first");
+    contracts::Site with_evidence = toy_site(true);
+    with_evidence.evidence["size"] = {Value{std::string("small")}, "evidence: a test"};
+    auto observed = engine->resolve(with_evidence, {});
+    check(observed && observed->origins.at("size").kind == contracts::Origin::Kind::Evidence &&
+          observed->reasons.size() == 2,
+          "evidence answers before any rule");
+    check(engine->unused_rules().empty(), "profile rules are never reported as unused");
+
+    auto tiers = contracts::Engine::make(toy_schema());
+    check(tiers && tiers
+               ->add_rules(contracts::Tier::Project,
+                       {"mine/any: site.big => size:small, flag:false",
+                    "mine/kind: site.big and site.kind == 'a' => size:large",
+                    "mine/idle: not site.big => flag:true"})
+               .has_value(),
+          "project rules load");
+    auto picked = tiers->resolve(toy_site(true), {});
+    check(picked && picked->facts.at("size") == Value{std::string("large")} &&
+          picked->facts.at("flag") == Value{false} && picked->project_rule,
+          "rules contribute different facts to one site and the more specific wins");
+    check(tiers->unused_rules() ==
+          std::vector<std::string>{"toy rule 'mine/idle' answered no question"},
+          "a project rule that answered nothing is reported");
+    auto tie = contracts::Engine::make(toy_schema());
+    check(tie &&
+          tie->add_rules(contracts::Tier::Project,
+                 {"a: site.big => size:small", "b: site.big => size:large"})
+              .has_value() &&
+          tie->resolve(toy_site(true), {})
+              .error()
+              .find("equally specific and disagree about size") != std::string::npos,
+          "equally specific rules that disagree are an error");
+
+    auto strict_schema = contracts::Engine::make(toy_schema());
+    check(strict_schema
+              ->add_rules(contracts::Tier::Project, {"r: site.kind == 'c' => size:large"})
+              .error()
+              .find("'c' is not a value of site.kind") != std::string::npos,
+          "an unknown value is refused when the rule loads");
+    check(
+        !strict_schema->add_rules(contracts::Tier::Project, {"r: site.big => size:huge"})
+            .has_value() &&
+        !strict_schema->add_rules(contracts::Tier::Project, {"r: site.nope => size:large"})
+             .has_value() &&
+        !strict_schema->add_rules(contracts::Tier::Project, {"r: site.big => weight:3"})
+             .has_value() &&
+        !strict_schema->add_rules(contracts::Tier::Project, {"r: site.big =>"}).has_value(),
+        "an invalid value, field, fact or empty assignment is refused");
+    auto own = strict_schema->add_rules(contracts::Tier::Project,
+                        {"loop: resolved.size == 'small' => size:large"});
+    check(!own, "a rule cannot set a fact from its own resolution");
+    auto cyclic =
+        strict_schema->add_rules(contracts::Tier::Project, {"a: resolved.flag => size:large"});
+    check(!cyclic && cyclic.error().find("cyclic") != std::string::npos &&
+          cyclic.error().find("flag -> size -> flag") != std::string::npos,
+          "rules that make facts depend on each other in a cycle are diagnosed");
+    check(strict_schema->add_rules(contracts::Tier::Project, {"ok: site.big => size:large"})
+          .has_value(),
+          "a refused rule set leaves the engine usable");
+    contracts::Schema bad = toy_schema();
+    bad.facts[1].depends_on = {"flag"};
+    check(!contracts::Engine::make(bad).has_value(), "a cycle in the definitions is diagnosed");
+    bad = toy_schema();
+    bad.facts[1].depends_on = {"nothing"};
+    check(!contracts::Engine::make(bad).has_value(),
+          "so is a dependency on a fact nobody defines");
+}
