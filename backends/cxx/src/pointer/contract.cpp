@@ -336,3 +336,260 @@ const contracts::SchemaBuilder<PointerSite> &binding() {
 }
 
 } // namespace
+
+const contracts::Schema &pointer_schema() {
+    static const contracts::Schema schema = binding().schema();
+    return schema;
+}
+
+namespace {
+
+contracts::Engine &parsing_engine() {
+    static contracts::Engine engine = *contracts::Engine::make(pointer_schema());
+    return engine;
+}
+
+} // namespace
+
+void PointerFacts::overlay(const PointerFacts &stronger) {
+    if (stronger.extent) {
+        extent = stronger.extent;
+        count = stronger.count;
+        extent_param = stronger.extent_param;
+    }
+
+    if (stronger.nullable) {
+        nullable = stronger.nullable;
+    }
+
+    if (stronger.writable) {
+        writable = stronger.writable;
+    }
+
+    if (stronger.lifetime) {
+        lifetime = stronger.lifetime;
+    }
+
+    if (stronger.aliasing) {
+        aliasing = stronger.aliasing;
+    }
+
+    if (stronger.callback_parent) {
+        callback_parent = stronger.callback_parent;
+    }
+}
+
+FactSet to_fact_set(const PointerFacts &facts) {
+    FactSet out;
+    if (facts.extent) {
+        switch (*facts.extent) {
+        case ExtentKind::One:
+            contracts::put(out, extent_fact, std::string(extent_one));
+            break;
+        case ExtentKind::NulTerminated:
+            contracts::put(out, extent_fact, std::string(extent_nul));
+            break;
+        case ExtentKind::Count:
+            contracts::put(out, extent_fact,
+                       std::string(extent_count) + ":" +
+                       std::to_string(facts.count));
+            break;
+        case ExtentKind::FromParam:
+            contracts::put(out, extent_fact,
+                       std::string(extent_param) + ":" + facts.extent_param);
+            break;
+        }
+    }
+
+    if (facts.nullable) {
+        contracts::put(out, nullable_fact, *facts.nullable);
+    }
+
+    if (facts.writable) {
+        contracts::put(out, writable_fact, *facts.writable);
+    }
+
+    if (facts.lifetime) {
+        contracts::put(out, lifetime_fact, *facts.lifetime);
+    }
+
+    if (facts.aliasing) {
+        contracts::put(out, alias_fact, *facts.aliasing);
+    }
+
+    if (facts.callback_parent) {
+        contracts::put(out, parent_fact, std::to_string(*facts.callback_parent));
+    }
+
+    return out;
+}
+
+PointerFacts to_pointer_facts(const FactSet &set) {
+    PointerFacts out;
+    if (const std::string extent = extent_text(set); !extent.empty()) {
+        const std::string kind = contracts::tag_of(extent);
+        const std::string payload =
+            extent.size() > kind.size() ? extent.substr(kind.size() + 1) : std::string();
+        if (kind == extent_one) {
+            out.extent = ExtentKind::One;
+        } else if (kind == extent_nul) {
+            out.extent = ExtentKind::NulTerminated;
+        } else if (kind == extent_count) {
+            out.extent = ExtentKind::Count;
+            out.count = std::stoul(payload);
+        } else {
+            out.extent = ExtentKind::FromParam;
+            out.extent_param = payload;
+        }
+    }
+
+    out.nullable = contracts::get(set, nullable_fact);
+    out.writable = contracts::get(set, writable_fact);
+    out.lifetime = contracts::get(set, lifetime_fact);
+    out.aliasing = contracts::get(set, alias_fact);
+    if (const auto parent = contracts::get(set, parent_fact); parent && !parent->empty()) {
+        out.callback_parent = std::stoul(*parent);
+    }
+
+    return out;
+}
+
+std::expected<PointerFacts, std::string> parse_pointer_facts(std::string_view text) {
+    auto set = parsing_engine().parse_facts(text);
+    if (!set) {
+        return std::unexpected(set.error());
+    }
+
+    return to_pointer_facts(*set);
+}
+
+std::expected<std::vector<contracts::Entry>, std::string>
+parse_pointer_entries(const std::vector<std::string> &entries) {
+    return contracts::parse_entries(parsing_engine(), entries);
+}
+
+contracts::Site pointer_engine_site(const PointerSite &site) {
+    contracts::Site out = binding().site(site, site.where, site.scope);
+
+    if (site.reference) {
+        contracts::put(out.inherent, extent_fact, std::string(extent_one));
+    }
+
+    if (site.pointee_const) {
+        contracts::put(out.inherent, writable_fact, false);
+    }
+
+    if (!site.input) {
+        contracts::put(out.inherent, lifetime_fact, Lifetime::Call);
+    }
+
+    const Evidence &e = site.evidence;
+    if (e.nonnull && site.path.empty()) {
+        contracts::put_evidence(out, nullable_fact, false,
+                    "evidence: the nonnull attribute");
+    }
+
+    if (site.input) {
+        if (e.captured) {
+            contracts::put_evidence(
+                out, lifetime_fact, *e.captured,
+                std::string("evidence: lifetime_capture_by(") +
+                (*e.captured == Lifetime::Object ? "this" : "global") + ")");
+        } else {
+            const bool member_function = site.function == FunctionClass::Ctor ||
+                             site.function == FunctionClass::Method;
+            // A reference is only kept if something is bound to it or takes its
+            // address; copying it keeps nothing.
+            const bool kept =
+                site.reference ? e.stored_by_address : e.stored_into_member;
+            if (kept && member_function && site.has_object) {
+                contracts::put_evidence(out, lifetime_fact, Lifetime::Object,
+                            "evidence: the body stores it in a member");
+            }
+        }
+    }
+
+    return out;
+}
+
+Indirection lower_pointer(const PointerSite &site, const contracts::Resolution &resolution) {
+    const FactSet &facts = resolution.effective;
+    Indirection out;
+    std::vector<std::string> why;
+
+    // A const pointee is read-only, whatever it says.
+    const std::optional<bool> stated_writable = contracts::get(facts, writable_fact);
+    out.writable = stated_writable.value_or(false);
+    if (!out.writable && !site.pointee_const) {
+        why.push_back("treated as read-only by declaration of the contract");
+    }
+
+    why.push_back(out.writable ? "pointee writable" : "pointee read-only");
+
+    if (site.reference) {
+        out.extent = ExtentKind::One;
+        why.push_back("a reference refers to one value");
+    } else {
+        const PointerFacts pointer = to_pointer_facts(facts);
+        out.extent = *pointer.extent;
+        out.count = pointer.count;
+        if (out.extent == ExtentKind::FromParam) {
+            out.param = extent_parameter(site, pointer.extent_param);
+        }
+
+        why.push_back("extent given");
+    }
+
+    out.nullable = contracts::get(facts, nullable_fact).value_or(false);
+    why.push_back(out.nullable ? "may be null" : "never null");
+
+    if (!site.input) {
+        out.lifetime = Lifetime::Call;
+        why.push_back("provider storage is copied when read");
+    } else {
+        out.lifetime = *to_pointer_facts(facts).lifetime;
+        why.push_back("lifetime given");
+    }
+
+    // Aliasing only shows when a write can be seen through another pointer: several pointers in
+    // one value.
+    if (!out.writable) {
+        out.aliasing = Aliasing::Unique;
+        why.push_back("read-only, so aliasing cannot be observed");
+    } else if (!site.nested) {
+        out.aliasing = Aliasing::Unique;
+        why.push_back("one pointee per use");
+    } else {
+        out.aliasing = *to_pointer_facts(facts).aliasing;
+        why.push_back("aliasing given");
+    }
+
+    std::string joined;
+    for (const std::string &part : why) {
+        joined += (joined.empty() ? "" : "; ") + part;
+    }
+
+    out.why = std::move(joined);
+    return out;
+}
+
+std::expected<Indirection, std::string>
+assemble_pointer(const PointerSite &site, PointerFacts facts, const PointerFacts &inline_facts) {
+    static contracts::Engine engine = *contracts::Engine::make(pointer_schema());
+    auto resolved =
+        engine.resolve(pointer_engine_site(site), {{"annotation", to_fact_set(inline_facts)},
+                               {"config contract", to_fact_set(facts)}});
+    if (!resolved) {
+        return std::unexpected(resolved.error());
+    }
+
+    auto out = lower_pointer(site, *resolved);
+    // Who decided: inline wins over configuration wins over the declaration itself.
+    facts.overlay(inline_facts);
+    out.decided_by = !inline_facts.empty() ? RepresentationSource::Inline
+             : !facts.empty()      ? RepresentationSource::Config
+                           : RepresentationSource::Inferred;
+    return out;
+}
+
+} // namespace xport
