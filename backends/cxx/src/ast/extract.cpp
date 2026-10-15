@@ -3120,3 +3120,275 @@ private:
             }
         }
     }
+
+public:
+    Lowering(const Options &options, Extraction &out, PointerContractResolver pointer_contracts,
+         CallbackContractResolver callback_contracts, OwnershipResolver ownership,
+         DirectionResolver direction, ConsumeResolver consume, ExceptionResolver exception)
+        : options_(options), out_(out), pointer_contracts_(std::move(pointer_contracts)),
+          callback_contracts_(std::move(callback_contracts)), ownership_(std::move(ownership)),
+          direction_(std::move(direction)), consume_(std::move(consume)),
+          exception_(std::move(exception)) {}
+
+    const PointerContractResolver &pointer_contracts() const { return pointer_contracts_; }
+    const CallbackContractResolver &callback_contracts() const { return callback_contracts_; }
+    const OwnershipResolver &ownership() const { return ownership_; }
+    const DirectionResolver &direction() const { return direction_; }
+    const ConsumeResolver &consume() const { return consume_; }
+    const ExceptionResolver &exception() const { return exception_; }
+
+    void begin(ASTContext &context, Sema &sema) {
+        context_ = &context;
+        sema_ = &sema;
+    }
+
+    void drain_classes() {
+        while (!pending_.empty()) {
+            auto [rd, index] = pending_.back();
+            pending_.pop_back();
+            extract_members(rd, index);
+        }
+    }
+
+    static std::string template_suffix(const std::string &concrete) {
+        size_t depth = 0;
+        for (size_t i = concrete.size(); i > 0; --i) {
+            if (concrete[i - 1] == '>') {
+                ++depth;
+            } else if (concrete[i - 1] == '<' && depth != 0 && --depth == 0) {
+                return concrete.substr(i - 1);
+            }
+        }
+
+        return {};
+    }
+
+    void add_function_instance(const FunctionDecl *fd, const Instantiation &entry) {
+        const auto *method = dyn_cast<CXXMethodDecl>(fd);
+        if (!method) {
+            add_free_function(fd, &entry);
+            return;
+        }
+
+        auto id = register_record(method->getParent(), true);
+        if (!id || out_.types[static_cast<size_t>(*id)].kind != Kind::Class ||
+            method->getAccess() != AS_public) {
+            directive_error(fd, entry.concrete,
+                    "the configured method needs a public exported class");
+            return;
+        }
+
+        Function f;
+        f.owner = out_.types[static_cast<size_t>(*id)].decl;
+        const auto &cls = out_.classes[static_cast<size_t>(f.owner)];
+        f.scope = cls.scope;
+        f.scope.push_back(cls.name);
+        f.name = entry.name;
+        f.native_name = method->getNameAsString() + template_suffix(entry.concrete);
+        f.kind = FunctionKind::Method;
+        f.const_method = method->isConst();
+        if (method->isStatic()) {
+            f.kind = FunctionKind::Free;
+            f.native_owner = cls.cxx;
+            f.owner = -1;
+        }
+
+        add_member(method, std::move(f));
+    }
+
+    void configure_templates(TranslationUnitDecl *unit) {
+        specializations_.clear();
+        configured_functions_.clear();
+        std::vector<const CXXRecordDecl *> records(options_.instantiations.size());
+        std::vector<const FunctionDecl *> functions(options_.instantiations.size());
+        for (const Decl *decl : unit->decls()) {
+            const auto *named = dyn_cast<NamedDecl>(decl);
+            const auto *alias = dyn_cast<TypeAliasDecl>(decl);
+            const auto *binding = dyn_cast<VarDecl>(decl);
+            if (named == nullptr || (!alias && !binding) || !named->getIdentifier() ||
+                !named->getName().starts_with("__xport_instantiation_")) {
+                continue;
+            }
+
+            unsigned index = 0;
+            if (named->getName()
+                .drop_front(sizeof("__xport_instantiation_") - 1)
+                .getAsInteger(10, index) ||
+                index >= options_.instantiations.size()) {
+                continue;
+            }
+
+            const auto &entry = options_.instantiations[index];
+            if (entry.function_template) {
+                const auto *address =
+                    binding && binding->hasInit()
+                    ? dyn_cast<UnaryOperator>(
+                          binding->getInit()->IgnoreParenImpCasts())
+                    : nullptr;
+                const auto *ref =
+                    address && address->getOpcode() == UO_AddrOf
+                    ? dyn_cast<DeclRefExpr>(
+                          address->getSubExpr()->IgnoreParenImpCasts())
+                    : nullptr;
+                const auto *fn =
+                    ref ? dyn_cast<FunctionDecl>(ref->getDecl()) : nullptr;
+                if (fn && fn->getPrimaryTemplate()) {
+                    functions[index] = fn;
+                    configured_functions_.insert(
+                        fn->getPrimaryTemplate()->getCanonicalDecl());
+                }
+
+                continue;
+            }
+
+            const auto *spec =
+                alias ? dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+                    alias->getUnderlyingType()->getAsCXXRecordDecl())
+                  : nullptr;
+            if (spec != nullptr) {
+                auto [_, inserted] =
+                    specializations_.emplace(spec->getCanonicalDecl(), entry);
+                if (inserted) {
+                    records[index] = spec;
+                }
+            }
+        }
+
+        for (size_t i = 0; i < records.size(); i++) {
+            if (options_.instantiations[i].function_template) {
+                if (functions[i] == nullptr) {
+                    auto &diagnostics = context_->getDiagnostics();
+                    diagnostics.Report(diagnostics.getCustomDiagID(
+                        DiagnosticsEngine::Error, "%0"))
+                        << ("not a function-template specialization: " +
+                        options_.instantiations[i].concrete);
+                }
+
+                continue;
+            }
+
+            const auto result = records[i] != nullptr
+                        ? register_record(records[i], true)
+                        : std::expected<int, std::string>(std::unexpected(
+                              "invalid or repeated specialization"));
+            if (!result) {
+                auto &diagnostics = context_->getDiagnostics();
+                diagnostics.Report(
+                    diagnostics.getCustomDiagID(DiagnosticsEngine::Error, "%0"))
+                    << ("configured specialization " +
+                    options_.instantiations[i].concrete + ": " +
+                    result.error());
+            }
+        }
+
+        for (size_t i = 0; i < functions.size(); ++i) {
+            if (functions[i] != nullptr) {
+                add_function_instance(functions[i], options_.instantiations[i]);
+            }
+        }
+    }
+
+    const SourceManager &source_manager() const { return sm(); }
+
+    void add_free_function(const FunctionDecl *fd,
+                   const Instantiation *instantiation = nullptr) {
+        Function f;
+        f.name = fd->getNameAsString();
+        bool internal = false;
+        for (const DeclContext *dc = fd->getDeclContext(); dc != nullptr;
+             dc = dc->getParent()) {
+            if (const auto *ns = dyn_cast<NamespaceDecl>(dc)) {
+                if (ns->isAnonymousNamespace()) {
+                    internal = true;
+                } else if (!ns->isInline()) {
+                    f.scope.insert(f.scope.begin(), ns->getNameAsString());
+                }
+            } else if (!isa<TranslationUnitDecl>(dc) && !isa<LinkageSpecDecl>(dc)) {
+                return; // declared inside a class or function
+            }
+        }
+
+        f.where = locate(fd);
+        if (internal || fd->getStorageClass() == SC_Static) {
+            skip(f.qualified_name(), f.where, "internal linkage", true);
+            return;
+        }
+
+        if (auto why = refuse(fd, f.where)) {
+            skip(f.qualified_name(), f.where, *why, true);
+            return;
+        }
+
+        if (const auto *pattern = fd->getDescribedFunctionTemplate()) {
+            if (!configured_functions_.contains(pattern->getCanonicalDecl())) {
+                unsupported_function(fd, f.qualified_name(), "function template");
+            }
+
+            return;
+        }
+
+        if (instantiation != nullptr) {
+            f.native_name = f.name + template_suffix(instantiation->concrete);
+            f.name = instantiation->name;
+        } else if (fd->isOverloadedOperator()) {
+            const std::string native_name = f.qualified_name();
+            f.native_name = f.name;
+            f.name = operator_name(fd);
+            if (f.name.empty()) {
+                unsupported_function(fd, native_name, "unsupported operator");
+                return;
+            }
+        }
+
+        if (fd->isDeleted()) {
+            return;
+        }
+
+        if (fd->isVariadic() || fd->isConsteval()) {
+            unsupported_function(fd, f.qualified_name(), "variadic or consteval");
+            return;
+        }
+
+        add_member(fd, std::move(f));
+    }
+
+    void note_enum(const clang::EnumDecl *decl) {
+        const Location where = locate(decl);
+        if (!has_public_access(decl) || refuse(decl, where)) {
+            return;
+        }
+
+        auto id = register_enum(decl);
+        if (!id && !id.error().ends_with("excluded by xport directives")) {
+            skip(decl->getQualifiedNameAsString(), where, id.error());
+        }
+    }
+
+    void note_class(const CXXRecordDecl *rd) {
+        if (!has_public_access(rd)) {
+            return;
+        }
+
+        if (const auto *primary = rd->getDescribedClassTemplate();
+            primary != nullptr &&
+            std::ranges::any_of(specializations_, [&](const auto &entry) {
+                const auto *spec = cast<ClassTemplateSpecializationDecl>(entry.first);
+                return spec->getSpecializedTemplate()->getCanonicalDecl() ==
+                   primary->getCanonicalDecl();
+            })) {
+            return;
+        }
+
+        auto id = register_record(rd, true);
+        if (!id && id.error() != "a struct") {
+            const Location where = locate(rd);
+            const bool quiet =
+                id.error().find("outside the include roots") != std::string::npos ||
+                id.error().find("excluded namespace") != std::string::npos ||
+                id.error().find("system header") != std::string::npos ||
+                id.error().find("unnamed") != std::string::npos ||
+                id.error().ends_with("excluded by xport directives");
+            skip(rd->getNameAsString(), where, id.error(), quiet);
+        }
+    }
+};
