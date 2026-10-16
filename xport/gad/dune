@@ -1,0 +1,38 @@
+(library
+ (name gad)
+ (libraries gdecl_rt)
+ (modules gad gad_schema config_schema marshal build check policy constraint))
+
+(rule
+ (targets gad_schema.ml)
+ (deps gad.gdecl)
+ (action
+  (with-stdout-to
+   gad_schema.ml
+   (run ../../gdecl/bin/gdecl_cli.exe gen --lang ocaml gad.gdecl))))
+
+(rule
+ (targets config_schema.ml)
+ (deps config.gdecl)
+ (action
+  (with-stdout-to
+   config_schema.ml
+   (run ../../gdecl/bin/gdecl_cli.exe gen --lang ocaml config.gdecl))))
+
+; The C++ headers the frontend builds the GAD with and reads its Config with (CMake takes this directory).
+
+(rule
+ (targets gad.hpp)
+ (deps gad.gdecl)
+ (action
+  (with-stdout-to
+   gad.hpp
+   (run ../../gdecl/bin/gdecl_cli.exe gen --lang cxx gad.gdecl))))
+
+(rule
+ (targets config.hpp)
+ (deps config.gdecl)
+ (action
+  (with-stdout-to
+   config.hpp
+   (run ../../gdecl/bin/gdecl_cli.exe gen --lang cxx config.gdecl))))

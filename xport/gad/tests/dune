@@ -1,0 +1,6 @@
+(library
+ (name gad_tests)
+ (libraries testkit_qc gad gdecl_rt base base_quickcheck sexplib0)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane)))

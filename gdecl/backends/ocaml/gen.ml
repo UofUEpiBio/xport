@@ -485,3 +485,207 @@ let generate ~source (s : S.t) : string =
   match Gdecl_rt.Conv.node ~fields:%{nf#Int} path v with
   | %{list_pat vars} -> %{decoded}
   | _ -> assert false
+
+|})
+    nodes;
+  let root_ty = tname s.root in
+  p
+    {|module Graph = struct
+  type t =
+    { root : %s
+|}
+    root_ty;
+  List.iter
+    (fun (n : S.node) -> p "    ; %s : %s Stdlib.Array.t\n" (tname n.n_name) (tname n.n_name))
+    nodes;
+  p "    }\n\n  let root g = g.root\n\n";
+  p
+    {|  let to_value (g : t) : Gdecl_rt.Value.t =
+    let canon = Hashtbl.create 64 in
+    let next = ref 0 in
+|};
+  List.iter
+    (fun (n : S.node) ->
+       p
+         "    Array.iter (fun h -> Hashtbl.replace canon (Gdecl_rt.Handle.id h) !next; incr next) \
+          g.%s;\n"
+         (tname n.n_name))
+    nodes;
+  p
+    {|    let ids i = Hashtbl.find canon i in
+    let nodes =
+      List.concat
+        [ |};
+  p
+    "%s"
+    (join
+       "\n        ; "
+       (List.map
+          (fun (n : S.node) ->
+             Printf.sprintf
+               "List.map (fun h -> %s_to_value ids (Gdecl_rt.Handle.force h)) (Array.to_list g.%s)"
+               (tname n.n_name)
+               (tname n.n_name))
+          nodes));
+  p
+    {|
+        ]
+    in
+    Gdecl_rt.Value.Arr [ Gdecl_rt.Value.Str %S; Gdecl_rt.Value.Int (Int64.of_int (ids (Gdecl_rt.Handle.id g.root))); Gdecl_rt.Value.Arr nodes ]
+
+|}
+    s.name;
+  p
+    {|  let check_acyclic (g : t) : string list =
+    List.concat
+      [ |};
+  let clauses =
+    List.concat_map
+      (fun (n : S.node) ->
+         List.map
+           (fun f ->
+              let ty = List.assoc f n.n_fields in
+              Printf.sprintf
+                "Gdecl_rt.Acyclic.messages ~type_name:%S ~field:%S ~id:Gdecl_rt.Handle.id\n\
+                \          ~next:(fun h -> let r = Gdecl_rt.Handle.force h in %s)\n\
+                \          (Array.to_list g.%s)"
+                n.n_name
+                f
+                (refs_of ty ("r." ^ fname f))
+                (tname n.n_name))
+           n.n_acyclic)
+      nodes
+  in
+  p "%s" (if clauses = [] then "" else join "\n      ; " clauses);
+  p "\n      ]\n\n";
+  p
+    "  let decode (v : Gdecl_rt.Value.t) : t =\n\
+    \    let root, nodes = Gdecl_rt.Conv.document ~schema:%S v in\n"
+    s.name;
+  p "    let tags = Array.mapi (Gdecl_rt.Conv.node_tag ~count:%d) nodes in\n" (List.length nodes);
+  p
+    "    let tbl = { tags; idx = Array.make (Array.length nodes) 0; %s } in\n"
+    (join "; " (List.map (fun (n : S.node) -> "t_" ^ tname n.n_name ^ " = [||]") nodes));
+  p
+    "    let counts = Array.make %d 0 in\n\
+    \    Array.iteri (fun i t -> tbl.idx.(i) <- counts.(t); counts.(t) <- counts.(t) + 1) tags;\n"
+    (max 1 (List.length nodes));
+  List.iteri
+    (fun t (n : S.node) ->
+       Buffer.add_string
+         b
+         [%string
+           "    tbl.t_%{tname n.n_name} <- Array.of_list (List.filter_map (fun i -> if tags.(i) = \
+            %{t#Int} then Option.Some (Gdecl_rt.Handle.make ~id:i (fun () -> %{tname \
+            n.n_name}_of_value tbl (Gdecl_rt.Path.root (Printf.sprintf \"%{n.n_name}#%d\" i)) \
+            nodes.(i))) else Option.None) (List.init (Array.length nodes) Fun.id));\n"])
+    nodes;
+  p
+    "    let rid = Gdecl_rt.Conv.node_ref ~tags ~names:node_names ~expected:%d (Gdecl_rt.Path.root \
+     \"root\") root in\n"
+    (tag_of s.root);
+  p "    let g = { root = tbl.t_%s.(tbl.idx.(rid))" root_ty;
+  List.iter (fun (n : S.node) -> p "; %s = tbl.t_%s" (tname n.n_name) (tname n.n_name)) nodes;
+  p " } in\n";
+  p
+    "    let errs = ref [] in\n\
+    \    let force h = try ignore (Gdecl_rt.Handle.force h) with Gdecl_rt.Conv.Error (path, m) -> \
+     errs := (Gdecl_rt.Handle.id h, Gdecl_rt.Path.render path ^ \": \" ^ m) :: !errs in\n";
+  List.iter (fun (n : S.node) -> p "    Array.iter force g.%s;\n" (tname n.n_name)) nodes;
+  p
+    "    if !errs <> [] then raise (Gdecl_rt.Conv.Many (List.map snd (List.sort (fun (a, _) (b, _) \
+     -> compare a b) !errs)));\n\
+    \    g\n\n";
+  p
+    {|  let of_value (v : Gdecl_rt.Value.t) : (t, string list) Stdlib.result =
+    match decode v with
+    | exception Gdecl_rt.Conv.Error (path, m) -> Result.Error [ Gdecl_rt.Path.render path ^ ": " ^ m ]
+    | exception Gdecl_rt.Conv.Many errs -> Result.Error errs
+    | g -> (match check_acyclic g with [] -> Result.Ok g | errs -> Result.Error errs)
+
+|};
+  p
+    "  let to_cbor g = Gdecl_rt.Value_cbor.to_string (to_value g)\n\
+    \  let to_sexp g = Gdecl_rt.Value_sexp.to_string_pretty (to_value g)\n\n";
+  p
+    "  let of_cbor s = match Gdecl_rt.Value_cbor.of_string s with Result.Error e -> Result.Error [ \
+     e ] | Result.Ok v -> of_value v\n";
+  p
+    "  let of_sexp s = match Gdecl_rt.Value_sexp.of_string s with Result.Error e -> Result.Error [ \
+     e ] | Result.Ok v -> of_value v\n\
+     end\n\n";
+  p
+    {|module Builder = struct
+  type t =
+    { mutable next : int
+|};
+  List.iter
+    (fun (n : S.node) -> p "    ; mutable %s : %s list\n" (tname n.n_name) (tname n.n_name))
+    nodes;
+  p
+    "    }\n\n  let create () = { next = 0; %s }\n\n"
+    (join "; " (List.map (fun (n : S.node) -> tname n.n_name ^ " = []") nodes));
+  List.iter
+    (fun (n : S.node) ->
+       let t = tname n.n_name in
+       let sn = snake n.n_name in
+       Buffer.add_string
+         b
+         {%string|  let declare_%{sn} b : %{t} =
+    let h = Gdecl_rt.Handle.pending ~id:b.next in
+    b.next <- b.next + 1;
+    b.%{t} <- h :: b.%{t};
+    h
+
+|};
+       Buffer.add_string
+         b
+         [%string
+           "  let define_%{sn} (_ : t) (h : %{t}) (body : %{bname n.n_name}) = \
+            Gdecl_rt.Handle.define h body\n\n"])
+    nodes;
+  p
+    {|  let finish (b : t) ~(root : %s) : (Graph.t, string list) Stdlib.result =
+    let undefined =
+      List.concat
+        [ |}
+    root_ty;
+  p
+    "%s"
+    (join
+       "\n        ; "
+       (List.map
+          (fun (n : S.node) ->
+             Printf.sprintf
+               "List.filter_map (fun h -> if Gdecl_rt.Handle.is_defined h then Option.None else \
+                Option.Some (Printf.sprintf \"%s#%%d: declared but never defined\" \
+                (Gdecl_rt.Handle.id h))) (List.rev b.%s)"
+               n.n_name
+               (tname n.n_name))
+          nodes));
+  p
+    {|
+        ]
+    in
+    if undefined <> [] then Result.Error undefined
+    else
+      let g = { Graph.root = root%s } in
+      match Graph.check_acyclic g with [] -> Result.Ok g | errs -> Result.Error errs
+end
+|}
+    (join
+       ""
+       (List.map
+          (fun (n : S.node) ->
+             Printf.sprintf "; %s = Array.of_list (List.rev b.%s)" (tname n.n_name) (tname n.n_name))
+          nodes));
+  Buffer.add_string
+    b
+    "\n\
+     let _handle_id = Gdecl_rt.Handle.id\n\
+     let _handle_force = Gdecl_rt.Handle.force\n\
+     let _handle_equal = Gdecl_rt.Handle.equal\n\
+     let _handle_hash = Gdecl_rt.Handle.hash\n\n";
+  Buffer.add_buffer b acc;
+  Buffer.contents b
+;;

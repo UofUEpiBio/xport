@@ -1,0 +1,32 @@
+schema Config
+
+data Input = Header String | CompileCommands String
+
+data ExceptionNames = Hardcoded | PreferHardcoded | PreferRtti | Rtti
+data ValueProjection = { owner : String, extract : String, reconstruct : Option String }
+
+node Settings = {
+  library : String,
+  input : Input,
+  flags : List String,
+  include_roots : List String,
+  exclude_namespaces : List String,
+  exception_names : ExceptionNames
+}
+
+node RecordOptions = {
+  identity_types : List String,
+  value_types : List String,
+  value_projections : List ValueProjection
+}
+
+data RuleProfile = Modern | None
+node ContractOptions = { pointer_facts : List String, pointer_rules : List String, callback_facts : List String, ownership_facts : List String, ownership_rules : List String, direction_facts : List String, direction_rules : List String, exception_facts : List String, exception_rules : List String, consume_facts : List String, consume_rules : List String, profile : RuleProfile }
+
+node Instantiation = { template : String, name : String, function_template : Bool }
+
+data DirectiveKey = Ignore | Rename | Ownership | Nullable | Mutability | Dir | Parent | Layout | Error | Representation | Min | Max | OneOf | NonEmpty | Length | Finite
+data Directive = { key : DirectiveKey, target : String, value : String, items : List String }
+node Rule = { select : String, directives : List Directive, source : String }
+
+root Settings

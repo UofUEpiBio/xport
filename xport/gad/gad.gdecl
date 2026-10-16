@@ -1,0 +1,112 @@
+schema Gad
+
+data Dtype = Bool | I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64 | F32 | F64
+
+data Decider = Inferred | Inline | Config
+data Fact = { by : Decider, because : String }
+data Origin = { decided_by : Decider, reason : String, source_name : String, loc : String, doc : String }
+
+data Parent = Self | Param Int | Static | Unknown
+data Ownership = Owned | Borrowed Parent | Shared | Weak
+data Access = { own : Ownership, writable : Bool, nullable : Bool }
+data Direction = In | Out | InOut
+
+data Extent = One | Count Int | FromParam Int | NulTerminated -- FromParam: top level of a parameter only
+data Lifetime = Call | Object | Program -- how long the storage must stay valid
+data Aliasing = Unique | Identity
+data Indirection = {
+  extent : Extent,
+  nullable : Bool,
+  writable : Bool,
+  lifetime : Lifetime,
+  aliasing : Aliasing,
+  why : Fact
+}
+
+data Field = { name : String, ty : Ref Type }
+data Enumerator = { name : String, value : Int }
+
+data TypeKind =
+  | Unit
+  | Scalar Dtype
+  | String
+  | Enum (Ref Enum)
+  | Struct (Ref Struct)
+  | Handle (Ref Class)
+  | Optional (Ref Type)
+  | Pointer (Ref Type) Indirection
+  | Variant (List (Ref Type))
+  | Tuple (List (Ref Type))
+  | Array (Ref Type) (Option Int)
+  | Accessor (Ref Type)
+  | Callback (Ref Type) (List (Ref Type))
+node Type = { kind : TypeKind, display : String, c_name : String }
+
+data Layout = Copy | View
+data Constraint = Min String | Max String | OneOf (List String) | NonEmpty | Length String String | Finite | NonNull
+data ConstraintFact = { test : Constraint, why : Fact }
+data InvocationContext = CallingThread | AnyThread
+data Invocation = { context : InvocationContext, why : Fact }
+data TypeUse = {
+  ty : Ref Type,
+  access : Access,
+  why : Fact,
+  layout : Option Layout,
+  constraints : List ConstraintFact,
+  invocation : Option Invocation
+}
+data Param = { name : String, ty : TypeUse, dir : Direction }
+
+node Enum = { name : String, scope : List String, enumerators : List Enumerator, origin : Origin }
+node Struct = { name : String, scope : List String, fields : List Field, origin : Origin }
+
+data FunctionKind =
+  | Free
+  | Ctor (Ref Class)
+  | Dtor (Ref Class)
+  | Method (Ref Class)
+  | Getter (Ref Class)
+  | Setter (Ref Class)
+  | ToValue (Ref Class)
+  | ToValueMethod (Ref Class)
+  | FromValue (Ref Class)
+
+node Function = {
+  name : String,
+  scope : List String,
+  shim_symbol : String,
+  kind : FunctionKind,
+  params : List Param,
+  ret : TypeUse,
+  throws : List String,
+  origin : Origin
+}
+
+node Class = {
+  name : String,
+  scope : List String,
+  type_symbol : String,
+  copyable : Bool,
+  bases : List (Ref Class),
+  upcasts : List (Ref Class),
+  ctors : List (Ref Function),
+  release : Ref Function,
+  methods : List (Ref Function),
+  accessors : List (Ref Function),
+  origin : Origin
+}
+
+  acyclic bases
+  acyclic upcasts
+
+node Api = {
+  library : String,
+  shim_header : String,
+  types : List (Ref Type),
+  enums : List (Ref Enum),
+  structs : List (Ref Struct),
+  classes : List (Ref Class),
+  functions : List (Ref Function)
+}
+
+root Api

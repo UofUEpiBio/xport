@@ -1,0 +1,27 @@
+(library
+ (name xport_driver)
+ (libraries gad gdecl_rt xport_backend_r xport_backend_dot toml unix))
+
+(rule
+ (targets runtime_files.ml)
+ (deps
+  abi/xport_abi.h
+  frontends/cxx/runtime/xport.h
+  frontends/cxx/runtime/xport_cxx.hpp
+  backends/r/runtime/xport_r.h
+  backends/r/runtime/xport_r.R)
+ (action
+  (with-stdout-to
+   runtime_files.ml
+   (progn
+    (echo "let all = [\n(\"xport_abi.h\", {embedded_text|")
+    (cat abi/xport_abi.h)
+    (echo "|embedded_text});\n(\"xport.h\", {embedded_text|")
+    (cat frontends/cxx/runtime/xport.h)
+    (echo "|embedded_text});\n(\"xport_cxx.hpp\", {embedded_text|")
+    (cat frontends/cxx/runtime/xport_cxx.hpp)
+    (echo "|embedded_text});\n(\"xport_r.h\", {embedded_text|")
+    (cat backends/r/runtime/xport_r.h)
+    (echo "|embedded_text});\n(\"xport_r.R\", {embedded_text|")
+    (cat backends/r/runtime/xport_r.R)
+    (echo "|embedded_text})]\n")))))
