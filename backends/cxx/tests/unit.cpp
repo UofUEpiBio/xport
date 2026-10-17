@@ -847,3 +847,474 @@ static void engine_checks() {
     check(!contracts::Engine::make(bad).has_value(),
           "so is a dependency on a fact nobody defines");
 }
+
+static void callback_checks() {
+    check(parse_callback_facts("invocation:any_thread").has_value() &&
+          !parse_callback_facts("invocation:sometimes").has_value() &&
+          !parse_callback_facts("speed:fast").has_value(),
+          "an invocation context is one of the two the schema names");
+    check(!CallbackContractResolver::make({"lib::f=invocation:any_thread"}).has_value(),
+          "a contract needs a parameter");
+    auto resolver = CallbackContractResolver::make({"lib::f#cb=invocation:any_thread",
+                            "lib::g#cb=invocation:calling_thread",
+                            "lib::nowhere#cb=invocation:any_thread"});
+    check(resolver.has_value(), "callback contracts load");
+    CallbackSite site;
+    site.declaration = "lib::f";
+    site.instance = "t.h:1";
+    site.parameter = "cb";
+    site.where = "parameter 'cb'";
+    auto configured = resolver->resolve(site, {});
+    check(configured && *configured && (*configured)->context == Invocation::AnyThread &&
+          (*configured)->decided_by == RepresentationSource::Config,
+          "a configured contract states the context");
+    auto stated = resolver->resolve(site, *parse_callback_facts("invocation:calling_thread"));
+    check(stated && *stated && (*stated)->context == Invocation::CallingThread &&
+          (*stated)->decided_by == RepresentationSource::Inline,
+          "an inline annotation wins over the configuration");
+    site.declaration = "lib::h";
+    auto unspecified = resolver->resolve(site, {});
+    check(unspecified && !*unspecified,
+          "an unspecified context is unknown, not calling-thread");
+    site.declaration = "lib::g";
+    site.parameter = "other";
+    auto elsewhere = resolver->resolve(site, {});
+    check(elsewhere && !*elsewhere, "a contract names its parameter");
+    check(resolver->unused().size() == 2 && mentions(resolver->unused()[0], "'lib::g'") &&
+          mentions(resolver->unused()[1], "'lib::nowhere'"),
+          "contracts that matched no callable are reported");
+}
+
+static void ownership_checks() {
+    OwnershipSite site;
+    site.declaration = "lib::f";
+    site.instance = "t.h:1";
+    site.handle = true;
+    site.form = Form::LRef;
+    site.native = Own::Borrowed;
+    site.candidates = {{"a", true, 0}, {"n", false, 1}};
+    auto resolver = OwnershipResolver::make({{"lib::f#return=parent:param:a"}, {}});
+    check(resolver.has_value(), "ownership facts load");
+    auto plain = OwnershipResolver::make({});
+    auto free = plain->resolve(site, {});
+    check(free && free->own == Own::Borrowed && free->parent == ParentKind::Unknown &&
+          !free->parent_stated,
+          "a free function's borrowed result has no known parent");
+    site.function = FunctionKind::Method;
+    site.has_receiver = true;
+    auto member = plain->resolve(site, {});
+    check(member && member->parent == ParentKind::Self && member->parent_stated,
+          "a member's borrowed result borrows its receiver");
+    auto bare = OwnershipResolver::make({{}, {}, RuleProfile::None});
+    auto unknown = bare->resolve(site, {});
+    check(unknown && unknown->parent == ParentKind::Unknown && !unknown->parent_stated,
+          "with no profile a member's result borrows from nothing in particular");
+    site.form = Form::Value;
+    site.native = Own::Owned;
+    auto owned = plain->resolve(site, {});
+    check(owned && owned->own == Own::Owned,
+          "a result by value is owned and has no parent to find");
+    site.form = Form::LRef;
+    site.native = Own::Borrowed;
+    site.function = FunctionKind::Free;
+    site.has_receiver = false;
+    auto named = resolver->resolve(site, {});
+    check(named && named->parent == ParentKind::Param && named->parent_param == 0,
+          "a configured fact names a borrowed handle parameter");
+    auto stronger = resolver->resolve(site, *parse_ownership_facts("parent:static"));
+    check(stronger && stronger->parent == ParentKind::Static,
+          "a directive wins over a configured fact");
+    check(!plain->resolve(site, *parse_ownership_facts("parent:param:n")).has_value(),
+          "a parent must be a borrowed handle parameter");
+    check(!plain->resolve(site, *parse_ownership_facts("parent:self")).has_value(),
+          "self needs a receiver");
+    check(!plain->resolve(site, *parse_ownership_facts("ownership:owned")).has_value(),
+          "a reference cannot be taken over");
+    site.form = Form::Pointer;
+    auto taken = plain->resolve(site, *parse_ownership_facts("ownership:owned"));
+    check(taken && taken->own == Own::Owned, "a raw pointer to a class can be taken over");
+    site.handle = false;
+    check(!plain->resolve(site, *parse_ownership_facts("parent:static")).has_value(),
+          "a stated parent applies to a handle result");
+    auto ruled = OwnershipResolver::make({{},
+                          {"mine/static: resolved.ownership == 'borrowed' and "
+                           "not result.handle => parent:static"}});
+    check(ruled && ruled->resolve(site, {}) &&
+          ruled->resolve(site, {})->parent == ParentKind::Static,
+          "a project rule can set the parent from the resolved ownership");
+    check(!OwnershipResolver::make({{}, {"loop: resolved.parent == 'self' => parent:static"}})
+           .has_value(),
+          "a rule cannot set a fact from its own resolution");
+}
+
+static void parameter_contract_checks() {
+    DirectionSite site;
+    site.declaration = "lib::f";
+    site.instance = "t.h:1";
+    site.parameter = "x";
+    site.where = "parameter 'x'";
+    site.kind = DirectionKind::Value;
+    site.form = Form::LRef;
+    site.writable = true;
+    site.output_slot = true;
+    auto plain = DirectionResolver::make({}, {});
+    auto inout = plain->resolve(site, {});
+    check(inout && inout->direction == Dir::InOut && inout->stated_by.empty(),
+          "a writable slot the body may read goes in and comes back");
+    site.written_first = true;
+    auto output = plain->resolve(site, {});
+    check(output && output->direction == Dir::Out,
+          "a slot the body assigns first is an output");
+    site.buffer = true;
+    auto buffer = plain->resolve(site, {});
+    check(buffer && buffer->direction == Dir::InOut, "a buffer is never only an output");
+    site.buffer = false;
+    auto stated = plain->resolve(site, *parse_direction_facts("direction:in"));
+    check(stated && stated->direction == Dir::In, "a stated direction wins over the evidence");
+    site.output_slot = false;
+    check(mentions(plain->resolve(site, *parse_direction_facts("direction:out")).error_or(""),
+               "also read by the callee"),
+          "an output needs a slot the call can fill");
+    site.writable = false;
+    site.written_first = false;
+    auto read = plain->resolve(site, {});
+    check(read && read->direction == Dir::In, "a read-only parameter is an input");
+    check(mentions(plain->resolve(site, *parse_direction_facts("direction:inout")).error_or(""),
+               "read-only"),
+          "a read-only parameter cannot come back");
+    site.kind = DirectionKind::Span;
+    site.writable = true;
+    check(mentions(plain->resolve(site, *parse_direction_facts("direction:in")).error_or(""),
+               "updated values"),
+          "a span's changes come back");
+    auto ruled = DirectionResolver::make({}, {"mine/ns: param.writable => direction:in"});
+    site.kind = DirectionKind::Value;
+    auto by_rule = ruled->resolve(site, {});
+    check(by_rule && by_rule->direction == Dir::In && by_rule->stated_by == "rule mine/ns",
+          "a project rule beats the conventions and is named");
+
+    auto bare = DirectionResolver::make({}, {}, RuleProfile::None);
+    site.kind = DirectionKind::Value;
+    site.writable = true;
+    site.output_slot = true;
+    check(mentions(bare->resolve(site, {}).error_or(""), "missing direction fact"),
+          "with no profile a writable slot needs a stated direction");
+    auto given = bare->resolve(site, *parse_direction_facts("direction:out"));
+    check(given && given->direction == Dir::Out, "and a stated one is enough");
+    auto bare_consume = ConsumeResolver::make({}, {}, RuleProfile::None);
+    ConsumeSite pointer_arg;
+    pointer_arg.declaration = "lib::g";
+    pointer_arg.parameter = "t";
+    pointer_arg.where = "parameter 't'";
+    pointer_arg.form = Form::Pointer;
+    check(mentions(bare_consume->resolve(pointer_arg, {}).error_or(""),
+               "missing consume fact 'nullable'"),
+          "with no profile a class pointer needs a stated nullability");
+    pointer_arg.form = Form::LRef;
+    check(bare_consume->resolve(pointer_arg, {}).has_value(),
+          "but a reference needs nothing: the type settles it");
+
+    ConsumeSite arg;
+    arg.declaration = "lib::g";
+    arg.parameter = "t";
+    arg.where = "parameter 't'";
+    arg.form = Form::Pointer;
+    auto consume = ConsumeResolver::make({}, {});
+    auto pointer = consume->resolve(arg, {});
+    check(pointer && pointer->own == Own::Borrowed && pointer->nullable && pointer->writable,
+          "a class pointer is borrowed and may be null");
+    auto never = consume->resolve(arg, {std::nullopt, false, std::nullopt});
+    check(never && !never->nullable, "a directive can say it is never null");
+    arg.form = Form::LRef;
+    check(mentions(consume->resolve(arg, {std::nullopt, true, std::nullopt}).error_or(""),
+               "never null"),
+          "a reference cannot be made nullable");
+    arg.form = Form::Value;
+    arg.copyable = true;
+    auto copied = consume->resolve(arg, {});
+    check(copied && copied->own == Own::Owned, "a class by value is owned by the callee");
+    check(consume->resolve(arg, {Own::Owned, std::nullopt, std::nullopt}).has_value() &&
+          !consume->resolve(arg, {Own::Shared, std::nullopt, std::nullopt}).has_value(),
+          "ownership can restate the type but not change it");
+    arg.form = Form::ConstPointer;
+    check(mentions(consume->resolve(arg, {std::nullopt, std::nullopt, true}).error_or(""),
+               "const-ness settles mutability"),
+          "const-ness settles mutability");
+
+    ExceptionSite fn;
+    fn.declaration = "lib::h";
+    auto exceptions = ExceptionResolver::make({"lib::h#function=reporting:status"}, {});
+    auto status = exceptions->status_only(fn, {});
+    check(status && status->status_only && status->stated_by == "config fact",
+          "a configured fact selects status reporting");
+    fn.declaration = "lib::other";
+    auto translated = exceptions->status_only(fn, {});
+    check(translated && !translated->status_only, "exceptions are translated by default");
+    check(!ExceptionResolver::make({"lib::h#function=reporting:never"}, {}).has_value(),
+          "an unknown reporting mode is refused");
+}
+
+static PointerSite site_of(const char *declaration) {
+    PointerSite s;
+    s.declaration = declaration;
+    s.instance = "t.h:1";
+    s.parameter = "p";
+    s.where = "parameter 'p'";
+    s.parameters = {"p", "n"};
+    s.self_index = 0;
+    s.top_level_parameter = true;
+    s.pointee_const = true;
+    return s;
+}
+
+static std::string why_not(PointerContractResolver &rules, const PointerSite &site,
+               const char *inline_facts = "") {
+    auto resolved = rules.resolve_pointer(site, *parse_pointer_facts(inline_facts));
+    return resolved ? "" : resolved.error();
+}
+
+static void rules_checks() {
+    check(!PointerContractResolver::make({{}, {"no-arrow: param.const"}, RuleProfile::Modern})
+           .has_value(),
+          "a rule needs =>");
+    check(!PointerContractResolver::make(
+           {{}, {"r: param.name == 'n' => extent:one"}, RuleProfile::Modern})
+           .has_value(),
+          "there is no field for a parameter's name");
+    check(!PointerContractResolver::make(
+           {{}, {"r: function.name == 'f' => extent:one"}, RuleProfile::Modern})
+           .has_value(),
+          "nor for a function's name");
+    check(!PointerContractResolver::make(
+           {{}, {"r: function.kind == 'banana' => extent:one"}, RuleProfile::Modern})
+           .has_value(),
+          "a value must be one the field has");
+    check(!PointerContractResolver::make(
+           {{}, {"r: param.const == 'true' => extent:one"}, RuleProfile::Modern})
+           .has_value(),
+          "a boolean is not compared");
+    check(!PointerContractResolver::make({{}, {"r: param.const => "}, RuleProfile::Modern})
+           .has_value(),
+          "a rule must state a fact");
+
+    auto modern = PointerContractResolver::make({});
+    check(modern.has_value(), "the modern profile loads");
+    PointerSite free_function = site_of("t::f");
+    check(why_not(*modern, free_function).empty(),
+          "a free function's pointer is one object, bound for the call");
+    free_function.next_is_integer = true;
+    check(why_not(*modern, free_function).find("missing pointer fact 'extent'") !=
+          std::string::npos,
+          "a pointer followed by an integer type is a candidate buffer: the "
+          "extent stays open");
+    PointerSite method = site_of("t::C::m");
+    method.function = FunctionClass::Method;
+    method.has_object = true;
+    check(why_not(*modern, method).find("missing pointer fact 'lifetime'") != std::string::npos,
+          "a method with no visible body is not assumed to leave the pointer "
+          "alone");
+    method.evidence.body_visible = true;
+    method.evidence.only_read = true;
+    check(why_not(*modern, method).empty(),
+          "a visible body that only reads it proves a call-scoped lifetime");
+    method.evidence = {};
+    method.evidence.stored_into_member = true;
+    auto stored = modern->resolve_pointer(method, {});
+    check(stored && stored->lifetime == Lifetime::Object &&
+          stored->decided_by == RepresentationSource::Inferred,
+          "a body that stores it in a member is evidence for object lifetime");
+    method.evidence = {};
+    method.evidence.captured = Lifetime::Program;
+    stored = modern->resolve_pointer(method, {});
+    check(stored && stored->lifetime == Lifetime::Program,
+          "lifetime_capture_by(global) is program lifetime");
+    PointerSite escaping = site_of("t::g");
+    escaping.evidence.body_visible = true;
+    escaping.evidence.escapes = true;
+    check(why_not(*modern, escaping).find("missing pointer fact 'lifetime'") !=
+          std::string::npos,
+          "a free function whose body passes the pointer on is not assumed "
+          "call-scoped");
+    PointerSite nonnull = site_of("t::h");
+    nonnull.evidence.nonnull = true;
+    auto nn = modern->resolve_pointer(nonnull, {});
+    check(nn && !nn->nullable, "_Nonnull makes it non-null");
+    PointerSite nested = site_of("t::k");
+    nested.pointee_const = false;
+    nested.nested = true;
+    nested.top_level_parameter = false;
+    check(why_not(*modern, nested).find("missing pointer fact 'alias'") != std::string::npos,
+          "aliasing is never conventional");
+
+    auto none = PointerContractResolver::make({{}, {}, RuleProfile::None});
+    check(why_not(*none, site_of("t::f")).find("missing pointer fact 'extent'") !=
+          std::string::npos,
+          "with no profile nothing is assumed");
+
+    PointerSite plain_reference = site_of("t::reference");
+    plain_reference.reference = true;
+    auto deleted = PointerContractResolver::make(
+        {{}, {"-modern/reference-call-scoped"}, RuleProfile::Modern});
+    check(deleted &&
+          why_not(*deleted, plain_reference).find("missing pointer fact 'lifetime'") !=
+              std::string::npos,
+          "-NAME deletes a built-in rule");
+    auto replaced = PointerContractResolver::make(
+        {{},
+         {"modern/reference-call-scoped: param.form == 'reference' => lifetime:program"},
+         RuleProfile::Modern});
+    auto changed = replaced ? replaced->resolve_pointer(plain_reference, {})
+                : std::unexpected(replaced.error());
+    check(changed && changed->lifetime == Lifetime::Program &&
+          mentions(changed->why, "modern/reference-call-scoped"),
+          "a rule with a built-in's name replaces it");
+    check(replaced && replaced->unused().empty(),
+          "a replacement that answered a site is not reported");
+    auto idle = PointerContractResolver::make(
+        {{},
+         {"modern/reference-call-scoped: param.form == 'reference' => lifetime:program"},
+         RuleProfile::Modern});
+    check(idle && idle->unused().size() == 1,
+          "a replacement is a project rule, so it is reported when it answers nothing");
+    auto missing = PointerContractResolver::make({{}, {"-no-such-rule"}, RuleProfile::Modern});
+    check(!missing && missing.error().find("no built-in pointer rule named 'no-such-rule'") !=
+                  std::string::npos,
+          "deleting an unknown rule is an error");
+    check(!PointerContractResolver::make(
+          {{}, {"-modern/reference-call-scoped"}, RuleProfile::None}),
+          "there is nothing to delete under the none profile");
+
+    PointerSite reference_site = site_of("t::reference");
+    reference_site.reference = true;
+    auto raw_reference = modern->resolve_pointer(reference_site, {});
+    check(raw_reference && raw_reference->lifetime == Lifetime::Call &&
+          mentions(raw_reference->why, "modern/reference-call-scoped"),
+          "modern records which rule sets the reference lifetime");
+    check(mentions(why_not(*none, reference_site), "missing pointer fact 'lifetime'"),
+          "none requires an explicit lifetime for references");
+    check(mentions(why_not(*none, site_of("t::single"), "extent:one,lifetime:call"),
+               "missing pointer fact 'nullable'"),
+          "none requires nullability for single-value pointers");
+    reference_site.pointee_const = false;
+    check(mentions(why_not(*none, reference_site, "lifetime:call"),
+               "missing pointer fact 'writable'"),
+          "none requires mutability when the type permits writes");
+    auto dependent = PointerContractResolver::make(
+        {{},
+         {"mine/non-null: resolved.extent == 'one' => nullable:false"},
+         RuleProfile::Modern});
+    auto single = dependent->resolve_pointer(site_of("t::single"), {});
+    check(single && !single->nullable && mentions(single->why, "mine/non-null"),
+          "a project rule can use the resolved extent and override the nullability default");
+
+    auto project =
+        PointerContractResolver::make({{},
+                       {"mine/buffers: param.form == 'pointer' => extent:3",
+                        "mine/exact: declaration == 't::f' and param.form == "
+                        "'pointer' => extent:one"},
+                       RuleProfile::Modern});
+    check(project.has_value(), "project rules load");
+    auto exact = project->resolve_pointer(site_of("t::f"), {});
+    check(exact && exact->extent == ExtentKind::One &&
+          exact->decided_by == RepresentationSource::Config,
+          "the more specific project rule wins, and is attributed to the "
+          "configuration");
+    auto broad = project->resolve_pointer(site_of("t::other"), {});
+    check(broad && broad->extent == ExtentKind::Count && broad->count == 3,
+          "a project rule beats the profile");
+    auto tie = PointerContractResolver::make(
+        {{},
+         {"a: param.const => extent:one", "b: param.const => extent:2"},
+         RuleProfile::None});
+    check(tie && why_not(*tie, site_of("t::f")).find("equally specific and disagree") !=
+             std::string::npos,
+          "equally specific rules that disagree are an error naming the question");
+    auto scoped = PointerContractResolver::make(
+        {{},
+         {"ns: in_namespace('lib::detail') => extent:one,nullable:true,lifetime:call"},
+         RuleProfile::None});
+    PointerSite in_scope = site_of("t::f");
+    in_scope.scope = {"lib", "detail", "deeper"};
+    check(scoped && scoped->resolve_pointer(in_scope, {}).has_value(),
+          "in_namespace matches whole segments");
+    PointerSite out_of_scope = site_of("t::f");
+    out_of_scope.scope = {"lib", "details"};
+    check(scoped && !scoped->resolve_pointer(out_of_scope, {}).has_value(),
+          "and not a prefix of a segment");
+    auto precedence = PointerContractResolver::make({{"t::f#p=extent:2,lifetime:call"},
+                             {"r: param.const => extent:one"},
+                             RuleProfile::None});
+    auto stated =
+        precedence->resolve_pointer(site_of("t::f"), *parse_pointer_facts("extent:4"));
+    check(stated && stated->count == 4 && stated->decided_by == RepresentationSource::Inline,
+          "inline beats config beats rules");
+    check(precedence->unused().size() == 1,
+          "a rule shadowed by a stronger source is reported as answering nothing");
+
+    auto unused =
+        PointerContractResolver::make({{"t::nowhere#p=extent:one"},
+                       {"idle: param.form == 'reference' => nullable:true"},
+                       RuleProfile::None});
+    check(unused && unused->unused().size() == 2,
+          "a contract and a project rule that matched nothing are reported");
+
+    PointerSite handle = site_of("t::C::C");
+    handle.pointee = PointeeClass::Class;
+    handle.function = FunctionClass::Ctor;
+    handle.has_object = true;
+    handle.top_level_parameter = false;
+    auto kept = modern->resolve_handle(handle, *parse_pointer_facts("lifetime:object"));
+    check(kept && kept->lifetime == Lifetime::Object,
+          "a constructor can keep a class pointer's object alive");
+    handle.evidence.stored_into_member = true;
+    kept = modern->resolve_handle(handle, {});
+    check(kept && kept->lifetime == Lifetime::Object &&
+          kept->reason.find("stores it in a member") != std::string::npos,
+          "and a body that stores it says so");
+    handle.evidence = {};
+    check(!modern->resolve_handle(handle, {}).has_value(),
+          "a constructor with no visible body is not assumed to leave it alone");
+    handle.has_object = false;
+    handle.function = FunctionClass::Free;
+    auto forever = modern->resolve_handle(handle, *parse_pointer_facts("lifetime:program"));
+    check(forever && forever->lifetime == Lifetime::Program,
+          "a free function can keep it for the program");
+    check(!modern->resolve_handle(handle, *parse_pointer_facts("lifetime:object")).has_value(),
+          "but object lifetime needs an object");
+    check(!modern->resolve_handle(handle, *parse_pointer_facts("extent:3,lifetime:call"))
+           .has_value(),
+          "a class pointer has no extent");
+    handle.reference = true;
+    auto reference = modern->resolve_handle(handle, {});
+    check(reference && reference->lifetime == Lifetime::Call,
+          "a class reference is bound for the call");
+    check(!none->resolve_handle(handle, {}).has_value(),
+          "a class reference needs a lifetime when defaults are disabled");
+    handle.function = FunctionClass::Ctor;
+    handle.has_object = true;
+    handle.evidence.stored_into_member = true;
+    reference = modern->resolve_handle(handle, {});
+    check(reference && reference->lifetime == Lifetime::Call,
+          "a reference copied into a member is not kept");
+    handle.evidence.stored_by_address = true;
+    reference = modern->resolve_handle(handle, {});
+    check(reference && reference->lifetime == Lifetime::Object,
+          "a reference bound to a reference member is kept");
+
+    Model m;
+    const int pointee = m.add_type(Kind::Scalar, "float", Dtype::F32);
+    const int pointer = m.add_type(Kind::Pointer, "const float *", Dtype::I32, {pointee});
+    m.e.types[static_cast<size_t>(pointer)].indirection = {};
+    const int vec =
+        m.add_type(Kind::Array, "std::vector<const float *>", Dtype::I32, {pointer});
+    m.function("take", {}, {Model::use(vec)}, m.unit, "t.h", 7);
+    auto asked = PointerContractResolver::make({});
+    check(!asked->audit(m.e).has_value(), "a pointer nobody asked about fails the audit");
+    const auto failure = asked->audit(m.e);
+    check(!failure && failure.error().find("take") != std::string::npos &&
+          failure.error().find("elem") != std::string::npos,
+          "and the audit names the declaration and the path");
+    asked->note_fixed(m.e.functions.back().qualified_name(), "t.h:7",
+              m.e.functions.back().params[0].name, "elem");
+    check(asked->audit(m.e).has_value(), "a recorded site passes");
+}
