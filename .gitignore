@@ -2,3 +2,6 @@ _build/
 _opam/
 *.install
 .DS_Store
+sandbox/out/
+
+/compile_commands.json

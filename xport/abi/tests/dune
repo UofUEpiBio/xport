@@ -1,5 +1,3 @@
-; The header must be strict C99 (no extensions, R's toolchain compiles it), also valid C++23, and its helpers must work.
-
 (rule
  (alias runtest)
  (deps %{dep:../xport_abi.h} abi_smoke.c check_cxx.cpp)

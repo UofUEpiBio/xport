@@ -1,37 +1,28 @@
-# Umbrella over dune (OCaml) and CMake (C++ backend). Needs the `xport` opam switch: eval $(opam env --switch=xport)
-LLVM := $(shell brew --prefix llvm)
+LLVM ?= $(shell brew --prefix llvm@21)
+CLANG_FORMAT ?= $(LLVM)/bin/clang-format
 CXX_BUILD := _build/cxx
 
-.PHONY: default build build-ocaml build-cxx test test-ocaml test-cxx test-pkg fmt clean
-
+.PHONY: default build test fmt clean
 default: test
 
-build: build-ocaml build-cxx
-
-build-ocaml:
+build:
 	dune build
-
-build-cxx:
-	cmake -S backends/cxx -B $(CXX_BUILD) -G Ninja -DCMAKE_PREFIX_PATH=$(LLVM) -DCMAKE_CXX_COMPILER=$(LLVM)/bin/clang++ > /dev/null
+	cmake -S xport/frontends/cxx -B $(CXX_BUILD) -G Ninja -DCMAKE_PREFIX_PATH=$(LLVM) \
+		-DCMAKE_C_COMPILER=$(LLVM)/bin/clang -DCMAKE_CXX_COMPILER=$(LLVM)/bin/clang++ \
+		-DXPORT_GENERATED_DIR=$(CURDIR)/_build/default/xport/gad > /dev/null
 	cmake --build $(CXX_BUILD)
 
-test: test-ocaml test-cxx
-
-# Runs every OCaml test and reports any that took over ~3 s.
-test-ocaml:
+test: build
 	scripts/test_timed.sh
-
-test-cxx: build-cxx
-	backends/cxx/tests/run.sh $(CXX_BUILD)
-
-# Per-package, e.g. `make test-pkg PKG=gdecl`.
-test-pkg:
-	dune test $(PKG)
+	LLVM=$(LLVM) xport/frontends/cxx/tests/run.sh $(CXX_BUILD)
+	LLVM=$(LLVM) gdecl/tests/cross/run.sh
+	sandbox/basic/check.sh
+	Rscript xport/backends/r/tests/overload.R
 
 fmt:
 	dune fmt
-	find abi backends -name '*.h' -o -name '*.hpp' -o -name '*.c' -o -name '*.cpp' | xargs clang-format -i
+	find xport/abi xport/frontends xport/backends -name '*.h' -o -name '*.hpp' -o -name '*.c' -o -name '*.cpp' | xargs "$(CLANG_FORMAT)" -i
 
 clean:
 	dune clean
-	rm -rf $(CXX_BUILD)
+	rm -rf $(CXX_BUILD) _build/gdecl-cxx

@@ -1,13 +1,21 @@
-# Adapted from odils: WebKit base, tabs, K&R-ish, 120 columns. Generated C and C++ are emitted in this style.
+---
+Language: Cpp
+BasedOnStyle: LLVM
+AccessModifierOffset: -8
+ColumnLimit: 100
+UseTab: Always
+IndentWidth: 8
+TabWidth: 8
+ContinuationIndentWidth: 4
 ---
 BasedOnStyle: WebKit
-Language: Cpp
+Language: C
 Standard: Latest
 UseTab: Always
 IndentWidth: 8
 TabWidth: 8
 ContinuationIndentWidth: 4
-ColumnLimit: 120
+ColumnLimit: 100
 BreakBeforeBraces: WebKit
 AlwaysBreakAfterReturnType: TopLevelDefinitions
 AlignAfterOpenBracket: DontAlign
