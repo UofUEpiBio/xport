@@ -1,0 +1,5 @@
+(executable
+ (name xport)
+ (libraries core core_unix.command_unix xport_driver gad)
+ (preprocess
+  (pps ppx_jane)))

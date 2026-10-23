@@ -1,0 +1,40 @@
+let ( let* ) = Result.bind
+
+type t =
+  { name : string
+  ; dir : string
+  ; runtime : string list
+  ; generate : Gad.Graph.t -> (Tar.entry list * string list, string) result
+  }
+
+let r options =
+  { name = "r"
+  ; dir = "r"
+  ; runtime = [ "xport_abi.h"; "xport_r.h" ]
+  ; generate =
+      (fun g ->
+        let* generated = Xport_backend_r.generate ~options g in
+        let* runtime = Runtime.files [ "xport_r.R" ] in
+        let runtime =
+          List.map (fun file -> { file with Tar.path = "R/00-xport-runtime.R" }) runtime
+        in
+        let files = List.map (fun (path, contents) -> { Tar.path; contents }) generated.files in
+        Ok (runtime @ files, generated.warnings))
+  }
+;;
+
+let dot =
+  { name = "dot"
+  ; dir = "dot"
+  ; runtime = []
+  ; generate =
+      (fun graph ->
+        Ok ([ { Tar.path = "api.dot"; contents = Xport_backend_dot.generate graph } ], []))
+  }
+;;
+
+let all = [ r Xport_backend_r.defaults; dot ]
+
+let find ?(r_options = Xport_backend_r.defaults) name =
+  List.find_opt (fun f -> f.name = name) [ r r_options; dot ]
+;;

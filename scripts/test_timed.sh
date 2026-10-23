@@ -1,8 +1,10 @@
 #!/bin/sh
-# Runs the OCaml tests and reports any test process slower than XPORT_SLOW_S seconds (default 3).
+
 set -e
+
 trace=$(mktemp -t xport-trace.XXXXXX)
 trap 'rm -f "$trace"' EXIT
+
 dune test --force --trace-file "$trace" "$@"
 dune trace cat --chrome-trace --trace-file "$trace" | python3 -I -c '
 import json, sys
