@@ -587,3 +587,392 @@ let value_projections t =
     (strings t "frontend.cxx.value_projections")
     (Ok [])
 ;;
+
+let rule_entries key t =
+  List.fold_right
+    (fun entry rest ->
+       let* () =
+         let has sub =
+           let n = String.length sub in
+           let rec at i =
+             i + n <= String.length entry && (String.sub entry i n = sub || at (i + 1))
+           in
+           at 0
+         in
+         let deletes = String.length entry > 1 && entry.[0] = '-' in
+         if deletes || (String.contains entry ':' && has "=>")
+         then Ok ()
+         else Error (Printf.sprintf "%s: expected NAME: WHEN => FACTS or -NAME, found %S" key entry)
+       in
+       Result.map (List.cons entry) rest)
+    (strings t key)
+    (Ok [])
+;;
+
+let contract_entries key t =
+  let bad entry =
+    Error (Printf.sprintf "%s: expected DECLARATION#PARAMETER[#PATH]=FACTS, found %S" key entry)
+  in
+  List.fold_right
+    (fun entry rest ->
+       let* () =
+         match String.split_on_char '=' entry with
+         | [ target; facts ] when String.trim facts <> "" ->
+           (match List.map String.trim (String.split_on_char '#' target) with
+            | ([ d; p ] | [ d; p; _ ]) when d <> "" && p <> "" -> Ok ()
+            | _ -> bad entry)
+         | _ -> bad entry
+       in
+       Result.map (List.cons entry) rest)
+    (strings t key)
+    (Ok [])
+;;
+
+let direction_rules = rule_entries "frontend.cxx.direction_rules"
+let direction_facts = contract_entries "frontend.cxx.direction_facts"
+let exception_rules = rule_entries "frontend.cxx.exception_rules"
+let exception_facts = contract_entries "frontend.cxx.exception_facts"
+let consume_rules = rule_entries "frontend.cxx.consume_rules"
+let consume_facts = contract_entries "frontend.cxx.consume_facts"
+let pointer_rules = rule_entries "frontend.cxx.pointer_rules"
+let ownership_rules = rule_entries "frontend.cxx.ownership_rules"
+let ownership_facts = contract_entries "frontend.cxx.ownership_facts"
+let pointer_facts = contract_entries "frontend.cxx.pointer_facts"
+let callback_facts = contract_entries "frontend.cxx.callback_facts"
+
+let identifier s =
+  s <> ""
+  && (match s.[0] with
+      | 'a' .. 'z' | 'A' .. 'Z' -> true
+      | _ -> false)
+  && String.for_all
+       (function
+         | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '.' -> true
+         | _ -> false)
+       s
+;;
+
+let validate (t : t) =
+  let* _ = value_projections t in
+  let* _ = pointer_facts t in
+  let* _ = callback_facts t in
+  let* _ = pointer_rules t in
+  let* _ = direction_facts t in
+  let* _ = direction_rules t in
+  let* _ = exception_facts t in
+  let* _ = exception_rules t in
+  let* _ = consume_facts t in
+  let* _ = consume_rules t in
+  let* _ = ownership_facts t in
+  let* _ = ownership_rules t in
+  let* name = Option.to_result ~none:"library.name is required" (string_opt t "library.name") in
+  let* () =
+    if identifier name
+    then Ok ()
+    else
+      Error
+        (Printf.sprintf
+           "library.name: %S must start with a letter and use only letters, digits, `_` and `.`"
+           name)
+  in
+  match string_opt t "input.header", string_opt t "input.compile_commands" with
+  | None, None -> Error "one of input.header and input.compile_commands is required"
+  | Some _, Some _ -> Error "input.header and input.compile_commands cannot both be set"
+  | Some h, None ->
+    (* a header's own directory is the default include root *)
+    if value_opt t "input.include_roots" = None
+    then Ok (M.add "input.include_roots" (List [ Filename.dirname h ], Default) t)
+    else Ok t
+  | None, Some _ ->
+    if strings t "input.include_roots" = []
+    then Error "input.include_roots is required with input.compile_commands"
+    else Ok t
+;;
+
+let defaults =
+  List.fold_left
+    (fun acc k ->
+       match k.default with
+       | Some d -> M.add k.name (d, Default) acc
+       | None -> acc)
+    M.empty
+    registry
+;;
+
+let resolve ~cwd ?config ~set () =
+  let* with_config =
+    match config with
+    | Some c -> layer_config ~cwd c defaults
+    | None -> Ok defaults
+  in
+  let* layered = layer_cli ~cwd set with_config in
+  validate layered
+;;
+
+let resolve_file ~cwd ?config ~set () =
+  match config with
+  | None -> resolve ~cwd ~set ()
+  | Some file ->
+    (match In_channel.with_open_bin file In_channel.input_all with
+     | exception Sys_error e -> Error e
+     | text -> resolve ~cwd ~config:{ file; text } ~set ())
+;;
+
+let to_config t =
+  let* value_projections = value_projections t in
+  let* pointer_facts = pointer_facts t in
+  let* callback_facts = callback_facts t in
+  let* pointer_rules = pointer_rules t in
+  let* direction_facts = direction_facts t in
+  let* direction_rules = direction_rules t in
+  let* exception_facts = exception_facts t in
+  let* exception_rules = exception_rules t in
+  let* consume_facts = consume_facts t in
+  let* consume_rules = consume_rules t in
+  let* ownership_facts = ownership_facts t in
+  let* ownership_rules = ownership_rules t in
+  let profile =
+    match string t "frontend.cxx.profile" with
+    | "none" -> Gad.Config.None
+    | _ -> Gad.Config.Modern
+  in
+  let b = Gad.Config.Builder.create () in
+  let root = Gad.Config.Builder.declare_settings b in
+  let input =
+    match string_opt t "input.header" with
+    | Some h -> Gad.Config.Header h
+    | None -> Gad.Config.CompileCommands (string t "input.compile_commands")
+  in
+  Gad.Config.Builder.define_settings
+    b
+    root
+    { library = string t "library.name"
+    ; input
+    ; flags = strings t "input.flags"
+    ; include_roots = strings t "input.include_roots"
+    ; exclude_namespaces = strings t "input.exclude_namespaces"
+    ; exception_names =
+        (match string t "frontend.cxx.exception_names" with
+         | "hardcoded" -> Gad.Config.Hardcoded
+         | "prefer-rtti" -> PreferRtti
+         | "rtti" -> Rtti
+         | _ -> PreferHardcoded)
+    };
+  let identity_types = strings t "frontend.cxx.identity_types" in
+  let value_types = strings t "frontend.cxx.value_types" in
+  if identity_types <> [] || value_types <> [] || value_projections <> []
+  then (
+    let records = Gad.Config.Builder.declare_record_options b in
+    Gad.Config.Builder.define_record_options
+      b
+      records
+      { identity_types; value_types; value_projections });
+  if
+    pointer_facts <> []
+    || pointer_rules <> []
+    || callback_facts <> []
+    || ownership_facts <> []
+    || direction_facts <> []
+    || direction_rules <> []
+    || exception_facts <> []
+    || exception_rules <> []
+    || consume_facts <> []
+    || consume_rules <> []
+    || ownership_rules <> []
+    || profile <> Gad.Config.Modern
+  then (
+    let contracts = Gad.Config.Builder.declare_contract_options b in
+    Gad.Config.Builder.define_contract_options
+      b
+      contracts
+      { pointer_facts
+      ; pointer_rules
+      ; callback_facts
+      ; ownership_facts
+      ; ownership_rules
+      ; direction_facts
+      ; direction_rules
+      ; exception_facts
+      ; exception_rules
+      ; consume_facts
+      ; consume_rules
+      ; profile
+      });
+  (match value_opt t "instantiate" with
+   | Some (Instantiations entries) ->
+     List.iter
+       (fun entry ->
+          let ticket = Gad.Config.Builder.declare_instantiation b in
+          Gad.Config.Builder.define_instantiation b ticket entry)
+       entries
+   | _ -> ());
+  (match value_opt t "rule" with
+   | Some (Rules rules) ->
+     List.iter
+       (fun rule ->
+          let ticket = Gad.Config.Builder.declare_rule b in
+          Gad.Config.Builder.define_rule b ticket rule)
+       rules
+   | _ -> ());
+  Result.map_error (String.concat "; ") (Gad.Config.Builder.finish b ~root)
+;;
+
+let toml_string s =
+  let b = Buffer.create (String.length s + 2) in
+  Buffer.add_char b '"';
+  String.iter
+    (function
+      | '"' -> Buffer.add_string b "\\\""
+      | '\\' -> Buffer.add_string b "\\\\"
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\t' -> Buffer.add_string b "\\t"
+      | '\r' -> Buffer.add_string b "\\r"
+      | c when Char.code c < 0x20 || Char.code c = 0x7f ->
+        Buffer.add_string b (Printf.sprintf "\\u%04X" (Char.code c))
+      | c -> Buffer.add_char b c)
+    s;
+  Buffer.add_char b '"';
+  Buffer.contents b
+;;
+
+let rule_set (rule : rule) =
+  let key_name = function
+    | Gad.Config.Ignore -> "ignore"
+    | Rename -> "rename"
+    | Ownership -> "ownership"
+    | Nullable -> "nullable"
+    | Mutability -> "mutability"
+    | Dir -> "dir"
+    | Parent -> "parent"
+    | Layout -> "layout"
+    | Error -> "error"
+    | Representation -> "representation"
+    | Min -> "min"
+    | Max -> "max"
+    | OneOf -> "one_of"
+    | NonEmpty -> "non_empty"
+    | Length -> "length"
+    | Finite -> "finite"
+  in
+  let entry (d : Gad.Config.directive) =
+    let key = key_name d.key ^ if d.target = "" then "" else "." ^ d.target in
+    let value =
+      match d.key with
+      | Ignore | Nullable | NonEmpty | Finite -> d.value
+      | OneOf -> "[" ^ String.concat ", " (List.map toml_string d.items) ^ "]"
+      | _ -> toml_string d.value
+    in
+    toml_string key ^ " = " ^ value
+  in
+  "{ " ^ String.concat ", " (List.map entry rule.directives) ^ " }"
+;;
+
+let toml_value = function
+  | Rules rules ->
+    "["
+    ^ String.concat
+        ", "
+        (List.map
+           (fun (rule : rule) ->
+              Printf.sprintf "{ select = %s, set = %s }" (toml_string rule.select) (rule_set rule))
+           rules)
+    ^ "]"
+  | Str s -> toml_string s
+  | Flag b -> string_of_bool b
+  | List l -> "[" ^ String.concat ", " (List.map toml_string l) ^ "]"
+  | Instantiations entries ->
+    "["
+    ^ String.concat
+        ", "
+        (List.map
+           (fun (e : Gad.Config.Instantiation.body) ->
+              Printf.sprintf
+                "{ template = %s, name = %s%s }"
+                (toml_string e.template)
+                (toml_string e.name)
+                (if e.function_template then {|, kind = "function"|} else ""))
+           entries)
+    ^ "]"
+;;
+
+let source_text = function
+  | Default -> "default"
+  | Config f -> "config " ^ f
+  | Cli -> "command line"
+;;
+
+let describe t =
+  String.concat
+    ""
+    (List.filter_map
+       (fun k ->
+          Option.map
+            (fun (v, s) -> Printf.sprintf "%s = %s  # %s\n" k.name (toml_value v) (source_text s))
+            (M.find_opt k.name t))
+       registry)
+;;
+
+let to_toml t =
+  let section name =
+    match String.rindex_opt name '.' with
+    | Some i -> String.sub name 0 i
+    | None -> ""
+  in
+  let leaf name =
+    match String.rindex_opt name '.' with
+    | Some i -> String.sub name (i + 1) (String.length name - i - 1)
+    | None -> name
+  in
+  let buf = Buffer.create 256 in
+  Buffer.add_string buf "# Resolved by xport (output.emit_config); paths are absolute.\n";
+  let current = ref "" in
+  List.iter
+    (fun k ->
+       match M.find_opt k.name t with
+       | None -> ()
+       | Some (Rules rules, _) ->
+         List.iter
+           (fun (rule : rule) ->
+              Printf.bprintf
+                buf
+                "\n[[rule]]\nselect = %s\nset = %s\n"
+                (toml_string rule.select)
+                (rule_set rule))
+           rules
+       | Some (Instantiations entries, _) ->
+         List.iter
+           (fun (e : Gad.Config.Instantiation.body) ->
+              Printf.bprintf
+                buf
+                "\n[[instantiate]]\ntemplate = %s\nname = %s\n"
+                (toml_string e.template)
+                (toml_string e.name);
+              if e.function_template then Buffer.add_string buf "kind = \"function\"\n")
+           entries
+       | Some (v, _) ->
+         if section k.name <> !current
+         then (
+           current := section k.name;
+           Buffer.add_string buf (Printf.sprintf "\n[%s]\n" !current));
+         Buffer.add_string buf (Printf.sprintf "%s = %s\n" (leaf k.name) (toml_value v)))
+    registry;
+  Buffer.contents buf
+;;
+
+let help () =
+  let key_width = List.fold_left (fun w k -> max w (String.length k.name)) 0 registry in
+  String.concat
+    ""
+    (List.map
+       (fun k ->
+          Printf.sprintf
+            "  %-*s %-22s %s%s\n"
+            key_width
+            k.name
+            (kind_text k.kind)
+            k.doc
+            (match k.default with
+             | Some d -> Printf.sprintf " [default %s]" (toml_value d)
+             | None -> ""))
+       registry)
+;;
