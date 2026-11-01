@@ -1,0 +1,16 @@
+(library
+ (name xport_backend_r_tests)
+ (libraries
+  testkit_qc
+  xport_backend_r
+  gad
+  unix
+  base
+  base_quickcheck
+  sexplib0)
+ (inline_tests
+  (deps
+   %{project_root}/xport/abi/xport_abi.h
+   %{project_root}/xport/backends/r/runtime/xport_r.h))
+ (preprocess
+  (pps ppx_jane)))
