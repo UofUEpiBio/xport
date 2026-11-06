@@ -1,0 +1,12 @@
+(rule
+ (alias runtest)
+ (deps
+  %{dep:../xport_cxx.hpp}
+  %{dep:../../../../abi/xport_abi.h}
+  callback_test.cpp
+  guard_test.cpp
+  handle_test.cpp
+  pointer_test.cpp)
+ (action
+  (system
+   "for t in guard_test handle_test callback_test; do c++ -std=c++17 -Wall -Wextra -Werror -I.. -I../../../../abi $t.cpp -o $t && ./$t && c++ -std=c++17 -fno-rtti -Wall -Wextra -Werror -I.. -I../../../../abi $t.cpp -o ${t}_nortti && ./${t}_nortti || exit 1; done && c++ -std=c++17 -fsanitize=address -g -Wall -Wextra -Werror -I.. -I../../../../abi pointer_test.cpp -o pointer_test && ./pointer_test")))
