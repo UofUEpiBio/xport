@@ -1318,3 +1318,136 @@ T *read_borrowed_callback_result(xp_callback_borrowed in, const xp_type_info *ty
     throw Failure{XP_ERR_INVALID_ARGUMENT,
               "callback result must be borrowed from its declared argument"};
 }
+
+template <class T>
+xp_callback_borrowed
+write_borrowed_callback_result(T *object, const xp_type_info *type, size_t index,
+                   ResultStorage::CallbackParent parent, ResultStorage &storage) {
+    using Value = std::remove_const_t<T>;
+    if (!object) {
+        return {{}, index};
+    }
+
+    if (!parent.source) {
+        throw Failure{XP_ERR_INVALID_ARGUMENT,
+                  "callback result has no live parent argument"};
+    }
+
+    auto &slot = *storage.allocate<std::unique_ptr<Slot<Value>>>(1);
+    const auto value = new_borrowed(object, type, parent.source, parent.writable);
+    slot.reset(static_cast<Slot<Value> *>(value.ptr));
+
+    return {callback_borrow_descriptor<Value>(value, parent.writable && !std::is_const_v<T>), index};
+}
+
+template <class T> T take_value(xp_handle h, const xp_type_info *expected) {
+    if constexpr (std::is_copy_constructible_v<T>) {
+        return std::as_const(*pin<T>(h, expected, false));
+    } else {
+        Slot<T> &slot = detail::live_slot<T>(h, expected);
+        if (slot.kind != Slot<T>::Kind::Owned) {
+            throw Failure{
+                XP_ERR_INVALID_ARGUMENT,
+                std::string(expected->name) +
+                " cannot be copied, and this handle does not own its object"};
+        }
+
+        detail::require_free_of_retained(slot, expected);
+        slot.taken = true;
+        slot.invalidate_borrows();
+
+        return std::move(*slot.owned);
+    }
+}
+
+template <class T> std::unique_ptr<T> take_unique(xp_handle h, const xp_type_info *expected) {
+    if (h.ptr == nullptr && (h.type == nullptr || h.type == expected)) {
+        return {};
+    }
+
+    Slot<T> &slot = detail::live_slot<T>(h, expected);
+    if (slot.kind != Slot<T>::Kind::Owned) {
+        throw Failure{XP_ERR_INVALID_ARGUMENT, std::string("only a handle that owns its ") +
+                               expected->name +
+                               " can be handed to the provider"};
+    }
+
+    detail::require_free_of_retained(slot, expected);
+    slot.taken = true;
+    slot.invalidate_borrows();
+    return std::move(slot.owned);
+}
+
+template <class T> std::shared_ptr<T> take_shared(xp_handle h, const xp_type_info *expected) {
+    if (h.ptr == nullptr && (h.type == nullptr || h.type == expected)) {
+        return {};
+    }
+
+    Slot<T> &slot = detail::live_slot<T>(h, expected);
+    switch (slot.kind) {
+    case Slot<T>::Kind::Owned:
+        slot.shared = std::shared_ptr<T>(std::move(slot.owned));
+        slot.kind = Slot<T>::Kind::Shared;
+        return slot.shared;
+
+    case Slot<T>::Kind::Shared:
+        return slot.shared;
+
+    case Slot<T>::Kind::Weak: {
+        std::shared_ptr<T> locked = slot.weak.lock();
+        if (!locked) {
+            throw Failure{XP_ERR_NULL_DEREF,
+                      std::string("the ") + expected->name + " object has expired"};
+        }
+
+        return locked;
+    }
+
+    case Slot<T>::Kind::Borrowed:
+        break;
+    }
+
+    throw Failure{XP_ERR_INVALID_ARGUMENT, std::string("a borrowed ") + expected->name +
+                           " cannot be shared with the provider"};
+}
+
+template <bool Shared, class Holder, class T = typename Holder::element_type>
+xp_callback_handle own_callback_result(Holder object, const xp_type_info *type,
+                       ResultStorage &storage) {
+    auto &slot = *storage.allocate<std::unique_ptr<Slot<T>>>(1);
+    xp_handle value;
+    if constexpr (Shared) {
+        value = new_shared(std::move(object), type);
+    } else {
+        value = new_owned(std::move(object), type);
+    }
+
+    slot.reset(static_cast<Slot<T> *>(value.ptr));
+    return {value, true, [](xp_handle handle, xp_handle *out, xp_error **err) -> xp_status {
+            return guard(err, {}, [&] {
+                if (!out || !handle.type) {
+                    throw Failure{XP_ERR_INVALID_ARGUMENT,
+                              "invalid callback handle result"};
+                }
+
+                if constexpr (Shared) {
+                    *out = new_shared(take_shared<T>(handle, handle.type), handle.type);
+                } else {
+                    *out = new_owned(take_unique<T>(handle, handle.type), handle.type);
+                }
+            });
+        },};
+}
+
+template <class T> std::weak_ptr<T> take_weak(xp_handle h, const xp_type_info *expected) {
+    Slot<T> &slot = detail::live_slot<T>(h, expected);
+    if (slot.kind == Slot<T>::Kind::Weak) {
+        return slot.weak;
+    }
+
+    return std::weak_ptr<T>(take_shared<T>(h, expected));
+}
+
+} // namespace xport
+
+#endif
