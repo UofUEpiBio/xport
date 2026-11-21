@@ -1,0 +1,44 @@
+(rule
+ (targets toy.ml)
+ (deps ../toy.gdecl)
+ (action
+  (with-stdout-to
+   toy.ml
+   (run ../../bin/gdecl_cli.exe gen --lang ocaml ../toy.gdecl))))
+
+(rule
+ (targets toy.hpp)
+ (deps ../toy.gdecl)
+ (action
+  (with-stdout-to
+   toy.hpp
+   (run ../../bin/gdecl_cli.exe gen --lang cxx ../toy.gdecl))))
+
+(rule
+ (targets trees.ml)
+ (deps trees.gdecl)
+ (action
+  (with-stdout-to
+   trees.ml
+   (run ../../bin/gdecl_cli.exe gen --lang ocaml trees.gdecl))))
+
+(rule
+ (targets trees.hpp)
+ (deps trees.gdecl)
+ (action
+  (with-stdout-to
+   trees.hpp
+   (run ../../bin/gdecl_cli.exe gen --lang cxx trees.gdecl))))
+
+(rule
+ (targets names.ml)
+ (deps names.gdecl)
+ (action
+  (with-stdout-to
+   names.ml
+   (run ../../bin/gdecl_cli.exe gen --lang ocaml names.gdecl))))
+
+(executable
+ (name check_cbor)
+ (modules check_cbor toy trees names)
+ (libraries gdecl_rt))

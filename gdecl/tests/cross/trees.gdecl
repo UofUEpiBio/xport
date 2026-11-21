@@ -1,0 +1,11 @@
+schema Trees
+
+data Tree = Leaf | Branch Tree Tree | Tagged (Pair Tree Int)
+data Pair a b = { first : a, second : b }
+data Chain = { len : Int, next : Option Chain }
+data Bag = { items : List Bag }
+data Color = Red | Green | Blue
+
+node Forest = { t : Tree, c : Chain, b : Bag, color : Color, shades : List Color }
+
+root Forest

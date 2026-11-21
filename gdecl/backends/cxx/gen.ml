@@ -815,3 +815,8 @@ public:
   Buffer.add_string
     b
     {%string|} // namespace %{ns}
+
+#endif /* !%{guard} */
+|};
+  Buffer.contents b
+;;

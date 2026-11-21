@@ -1,0 +1,19 @@
+schema Names
+
+data Unit = U
+data Result = Ok | Error Int
+data Array = { xs : List Int }
+data Tables = { next : Option Tables }
+data T = TT
+data Graph = G
+data Format = F
+
+node Gdecl_rt = { x : Int }
+node R = { u : Unit, r : Result, a : Array, tb : Tables, t : T, g : Graph, f : Format, link : Option (Ref R) }
+node Printf = { p : Int }
+node Hashtbl = { h : List (Ref Printf) }
+node Stdlib = { s : Ref R }
+node Fun = { r : Ref R }
+node Lazy = { l : Int }
+
+root R
