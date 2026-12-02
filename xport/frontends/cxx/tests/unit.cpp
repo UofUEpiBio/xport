@@ -1318,3 +1318,93 @@ static void rules_checks() {
               m.e.functions.back().params[0].name, "elem");
     check(asked->audit(m.e).has_value(), "a recorded site passes");
 }
+
+static void directive_checks() {
+    using Source = RepresentationSource;
+    const auto rename = [](const std::string &name) {
+        return Directive{DirectiveKey::Rename, "", name};
+    };
+    struct Test {
+        std::string inline_name;
+        std::string selector, value;
+        std::string second_selector, second_value;
+        std::string effective;
+        Source by;
+    };
+    const Test cases[] = {
+        {"local", "", "", "", "", "local", Source::Inline},
+        {"local", "demo::*", "broad", "", "", "local", Source::Inline},
+        {"local", "demo::?un", "one", "demo::r?n", "two", "local", Source::Inline},
+        {"local", "demo::run", "exact", "demo::*", "broad", "exact", Source::Config},
+        {"", "demo::*", "broad", "demo::r?n", "specific", "specific", Source::Config},
+        {"", "demo::?un", "one", "demo::r?n", "two", "", Source::Config},
+        {"", "demo::?un", "one", "demo::r?n", "one", "one", Source::Config},
+        {"", "demo::?un", "one", "elsewhere::*", "unused", "one", Source::Config},
+    };
+    for (const Test &test : cases) {
+        std::vector<Directive> inlines;
+        std::vector<DirectiveRule> rules;
+        if (!test.inline_name.empty()) {
+            inlines.push_back(rename(test.inline_name));
+        }
+
+        if (!test.selector.empty()) {
+            rules.push_back({test.selector, {rename(test.value)}, "first rule"});
+        }
+
+        if (!test.second_selector.empty()) {
+            rules.push_back(
+                {test.second_selector, {rename(test.second_value)}, "second rule"});
+        }
+
+        for (int order = 0; order < 2; ++order) {
+            const auto actual = resolve_directives("demo::run", inlines, rules);
+            if (test.effective.empty()) {
+                check(!actual && actual.error().contains("first rule") &&
+                      actual.error().contains("second rule"),
+                      "equal-specificity rules conflict, with both sources");
+            } else {
+                const DirectiveSite site{DirectiveKey::Rename, ""};
+                check(actual && actual->contains(site) &&
+                      actual->at(site).value == test.effective &&
+                      actual->at(site).by == test.by,
+                      "directive specificity and source precedence");
+            }
+
+            std::ranges::reverse(rules);
+        }
+    }
+
+    auto result = resolve_directives(
+        "f", {*parse_directive("nullable.return=false"), *parse_directive("nullable=true")},
+        {});
+    check(!result && result.error().contains("conflicting xport nullable"),
+          "result aliases denote the same site");
+}
+
+int main() {
+    directive_checks();
+    engine_checks();
+    contract_property_checks();
+    callback_checks();
+    ownership_checks();
+    parameter_contract_checks();
+    rules_checks();
+    pointer_checks();
+    tar_checks();
+    symbol_checks();
+    overload_order_checks();
+    select_checks();
+    class_select_checks();
+    inference_table();
+    gad_checks();
+    sharing_checks();
+    config_checks();
+    shim_checks();
+    exception_checks();
+    if (failures == 0) {
+        std::printf("ok: cxx frontend units\n");
+    }
+
+    return failures == 0 ? 0 : 1;
+}

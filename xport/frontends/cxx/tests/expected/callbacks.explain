@@ -1,0 +1,11 @@
+cb::each_now
+  visit: (i32) -> void; owned, read-only, nullable
+      invocation: on the calling thread (inline: invoked on the calling thread, before the call returns)
+cb::each_later
+  visit: (i32) -> void; owned, read-only, nullable
+      invocation: possibly on another thread (inline: may be invoked on another thread)
+cb::each_configured
+  visit: (i32) -> void; owned, read-only, nullable
+      invocation: possibly on another thread (config: may be invoked on another thread)
+cb::each_unspecified
+  visit: (i32) -> void; owned, read-only, nullable

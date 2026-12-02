@@ -1,0 +1,38 @@
+== default
+d::fill_first
+  decided by: inferred (a free function)
+  x: i32 [out]; borrowed from unknown, writable, non-null
+      inferred: non-const T& to a value type, assigned before it is read in the visible body: an output only
+d::fill
+  decided by: inferred (a free function)
+  x: i32 [in/out]; borrowed from unknown, writable, non-null
+      inferred: non-const T& to a value type: passed in, and the new value comes back (InOut; the conservative default)
+d::take
+  decided by: inferred (a free function)
+  t: class d::Thing; borrowed from unknown, writable, nullable
+      inferred: T*: borrowed for the call, may be modified, nullable (the conservative default); lifetime call (lifetime from rule modern/free-call-scoped)
+d::take_ref
+  decided by: inferred (a free function)
+  t: class d::Thing; borrowed from unknown, writable, non-null
+      inferred: T&: borrowed for the call, never null, may be modified; lifetime call (lifetime from rule modern/reference-call-scoped)
+d::fail
+  decided by: inferred (a free function)
+== stated
+d::fill_first
+  decided by: inferred (a free function)
+  x: i32 [out]; borrowed from unknown, writable, non-null
+      inferred: non-const T& to a value type, assigned before it is read in the visible body: an output only
+d::fill
+  decided by: inferred (a free function)
+  x: i32 [out]; borrowed from unknown, writable, non-null
+      config: non-const T& to a value type: an output only; direction from config fact
+d::take
+  decided by: inferred (a free function)
+  t: class d::Thing; borrowed from unknown, writable, non-null
+      config: T*: borrowed for the call, may be modified, never null; nullable from rule mine/nonnull; lifetime call (lifetime from rule modern/free-call-scoped)
+d::take_ref
+  decided by: inferred (a free function)
+  t: class d::Thing; borrowed from unknown, writable, non-null
+      inferred: T&: borrowed for the call, never null, may be modified; lifetime call (lifetime from rule modern/reference-call-scoped)
+d::fail
+  decided by: config (a free function, reporting from config fact)

@@ -1,0 +1,219 @@
+f::shout
+  kind: free function
+  shim symbol: xp_features__f_shout__7b53afde
+  source: f::shout at features.h:27
+  decided by: inferred (a free function)
+  throws: no nameable std::exception type found
+  s: string; owned, read-only, non-null
+      inferred: value type by value: copied in
+  result: string; owned, read-only, non-null
+      inferred: value type by value: copied out
+f::next
+  kind: free function
+  shim symbol: xp_features__f_next__1fc80ff6
+  source: f::next at features.h:28
+  decided by: inferred (a free function)
+  throws: no nameable std::exception type found
+  c: enum f::Color; owned, read-only, non-null
+      inferred: value type by value: copied in
+  result: enum f::Color; owned, read-only, non-null
+      inferred: value type by value: copied out
+f::mid
+  kind: free function
+  shim symbol: xp_features__f_mid__caaa0bd2
+  source: f::mid at features.h:29
+  decided by: inferred (a free function)
+  throws: no nameable std::exception type found
+  a: struct f::Point; owned, read-only, non-null
+      inferred: value type by value: copied in
+  b: struct f::Point; borrowed from unknown, read-only, non-null
+      inferred: const T& to a value type: read for the call and copied in
+  result: struct f::Point; owned, read-only, non-null
+      inferred: value type by value: copied out
+f::retag
+  kind: free function
+  shim symbol: xp_features__f_retag__81117204
+  source: f::retag at features.h:30
+  decided by: inferred (a free function)
+  throws: no nameable std::exception type found
+  t: struct f::Tagged; owned, read-only, non-null
+      inferred: value type by value: copied in
+  result: struct f::Tagged; owned, read-only, non-null
+      inferred: value type by value: copied out
+f::half
+  kind: free function
+  shim symbol: xp_features__f_half__efa2e06c
+  source: f::half at features.h:31
+  decided by: inferred (a free function)
+  throws: no nameable std::exception type found
+  v: optional<f64>; owned, read-only, non-null
+      inferred: value type by value: copied in
+  result: optional<f64>; owned, read-only, non-null
+      inferred: value type by value: copied out
+f::pick
+  kind: free function
+  shim symbol: xp_features__f_pick__072ffd9d
+  source: f::pick at features.h:32
+  decided by: inferred (a free function)
+  throws: no nameable std::exception type found
+  number: bool; owned, read-only, non-null
+      inferred: value type by value: copied in
+  result: variant<i32, string>; owned, read-only, non-null
+      inferred: value type by value: copied out
+f::split
+  kind: free function
+  shim symbol: xp_features__f_split__c89dae34
+  source: f::split at features.h:33
+  decided by: inferred (a free function)
+  throws: no nameable std::exception type found
+  s: string; borrowed from unknown, read-only, non-null
+      inferred: const T& to a value type: read for the call and copied in
+  result: tuple<i32, string>; owned, read-only, non-null
+      inferred: value type by value: copied out
+f::two
+  kind: free function
+  shim symbol: xp_features__f_two__d41fca0a
+  source: f::two at features.h:34
+  decided by: inferred (a free function)
+  throws: no nameable std::exception type found
+  result: tuple<i32, f64>; owned, read-only, non-null
+      inferred: value type by value: copied out
+f::fail
+  kind: free function
+  shim symbol: xp_features__f_fail__b303f3d3
+  source: f::fail at features.h:35
+  decided by: inferred (a free function)
+  throws: f::Problem, std::logic_error
+  level: i32; owned, read-only, non-null
+      inferred: value type by value: copied in
+  result: void; owned, read-only, non-null
+      inferred: no result
+enum f::Color
+  values: Red = 0, Blue = 5
+struct f::Point
+  fields: x: f64, y: f64
+struct f::Tagged
+  fields: tag: string, rank: optional<i32>, color: enum f::Color, at: struct f::Point
+class f::Counter
+  type symbol: xp_features__type_f_Counter
+  copyable: true
+  source: f::Counter at features.h:41
+  decided by: inferred (a class: handles, copyable)
+  constructors:
+    f::Counter::new
+  release: xp_features__f_Counter__release
+  methods:
+    f::Counter::add
+    f::Counter::self
+    f::Counter::name
+  fields:
+    f::Counter::count
+    f::Counter::count
+    f::Counter::label
+    f::Counter::label
+f::Counter::new
+  kind: constructor of f::Counter
+  shim symbol: xp_features__f_Counter_new__20f0dca9
+  source: f::Counter::new at features.h:46
+  decided by: inferred (a public constructor of f::Counter)
+  throws: no nameable std::exception type found
+  start: i32; owned, read-only, non-null
+      inferred: value type by value: copied in
+  result: class f::Counter; owned, writable, non-null
+      inferred: constructor: a new owned handle
+f::Counter::add
+  kind: method of f::Counter
+  shim symbol: xp_features__f_Counter_add__31fe5c53
+  source: f::Counter::add at features.h:50
+  decided by: inferred (a public method of f::Counter)
+  throws: no nameable std::exception type found
+  self: class f::Counter; borrowed from unknown, writable, non-null
+      inferred: the receiver: borrowed for the call, never null
+  n: i32; owned, read-only, non-null
+      inferred: value type by value: copied in
+  result: i32; owned, read-only, non-null
+      inferred: value type by value: copied out
+f::Counter::self
+  kind: method of f::Counter
+  shim symbol: xp_features__f_Counter_self__50b16226
+  source: f::Counter::self at features.h:51
+  decided by: inferred (a public method of f::Counter)
+  throws: no nameable std::exception type found
+  self: class f::Counter; borrowed from unknown, writable, non-null
+      inferred: the receiver: borrowed for the call, never null
+  result: class f::Counter; borrowed from the object it came from, writable, non-null
+      inferred: T& result: borrowed, never null, may be modified; valid while the object it came from is, which the handle keeps alive (Borrowed Self)
+f::Counter::name
+  kind: method of f::Counter
+  shim symbol: xp_features__f_Counter_name__337eb64f
+  source: f::Counter::name at features.h:52
+  decided by: inferred (a public method of f::Counter)
+  throws: no nameable std::exception type found
+  self: class f::Counter; borrowed from unknown, read-only, non-null
+      inferred: the receiver of a const method: borrowed for the call, read-only
+  result: string; borrowed from the object it came from, read-only, non-null
+      inferred: const T& result: borrowed, never null, read-only; copied out
+f::Counter::zero
+  kind: free function
+  shim symbol: xp_features__f_Counter_zero__966d5bd5
+  source: f::Counter::zero at features.h:53
+  decided by: inferred (a free function)
+  throws: no nameable std::exception type found
+  result: i32; owned, read-only, non-null
+      inferred: value type by value: copied out
+f::Counter::count
+  kind: field getter of f::Counter
+  shim symbol: xp_features__f_Counter_get_count__33abed7e
+  source: f::Counter::count at features.h:44
+  decided by: inferred (a public field of f::Counter, read through a getter)
+  throws: no nameable std::exception type found
+  self: class f::Counter; borrowed from unknown, read-only, non-null
+      inferred: the receiver: borrowed for the call, never null
+  result: i32; owned, read-only, non-null
+      inferred: value type by value: copied out
+
+f::Counter::count
+  kind: field setter of f::Counter
+  shim symbol: xp_features__f_Counter_set_count__7c440624
+  source: f::Counter::count at features.h:44
+  decided by: inferred (a public non-const field of f::Counter, written through a setter)
+  throws: no nameable std::exception type found
+  self: class f::Counter; borrowed from unknown, writable, non-null
+      inferred: the receiver: borrowed for the call, never null
+  value: i32; owned, read-only, non-null
+      inferred: value type by value: copied in
+  result: void; owned, read-only, non-null
+      inferred: no result
+f::Counter::label
+  kind: field getter of f::Counter
+  shim symbol: xp_features__f_Counter_get_label__6d43fe8b
+  source: f::Counter::label at features.h:45
+  decided by: inferred (a public field of f::Counter, read through a getter)
+  throws: no nameable std::exception type found
+  self: class f::Counter; borrowed from unknown, read-only, non-null
+      inferred: the receiver: borrowed for the call, never null
+  result: string; owned, read-only, non-null
+      inferred: value type by value: copied out
+
+f::Counter::label
+  kind: field setter of f::Counter
+  shim symbol: xp_features__f_Counter_set_label__dbba45d9
+  source: f::Counter::label at features.h:45
+  decided by: inferred (a public non-const field of f::Counter, written through a setter)
+  throws: no nameable std::exception type found
+  self: class f::Counter; borrowed from unknown, writable, non-null
+      inferred: the receiver: borrowed for the call, never null
+  value: string; owned, read-only, non-null
+      inferred: value type by value: copied in
+  result: void; owned, read-only, non-null
+      inferred: no result
+f::make
+  kind: free function
+  shim symbol: xp_features__f_make__20b78e19
+  source: f::make at features.h:55
+  decided by: inferred (a free function)
+  throws: no nameable std::exception type found
+  start: i32; owned, read-only, non-null
+      inferred: value type by value: copied in
+  result: class f::Counter; owned, writable, nullable
+      inferred: unique_ptr<T> result: the consumer owns the object; may be null

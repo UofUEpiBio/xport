@@ -1,0 +1,13 @@
+[library]
+name = "basic"
+
+[input]
+header = "basic.h"
+
+[frontend.cxx]
+value_projections = ["basic::Counter=basic::Counter::snapshot,basic::counter_from_reading"]
+# basic::increment takes a pointer to one int that it only uses during the call
+pointer_facts = ["basic::increment#value=extent:one,lifetime:call"]
+
+[backend.r]
+value_classes = "s3"
