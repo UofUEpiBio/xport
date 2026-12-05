@@ -22,40 +22,40 @@ constexpr const char *resolved_prefix = "resolved.";
 const FactDef *find_fact(const Schema &schema, std::string_view name);
 
 struct Node {
-    enum class Kind { And, Or, Not, Bool, Eq, Ne, In, Namespace } kind = Kind::Bool;
-    std::string field;
-    std::vector<Value> values;
-    std::shared_ptr<Node> left, right;
+	enum class Kind { And, Or, Not, Bool, Eq, Ne, In, Namespace } kind = Kind::Bool;
+	std::string field;
+	std::vector<Value> values;
+	std::shared_ptr<Node> left, right;
 };
 
 using FieldTable = std::unordered_map<std::string, FieldDef>;
 
 struct Predicate {
-    std::shared_ptr<Node> root;
-    size_t atoms = 0;	     // how many comparisons it makes: its specificity
-    std::set<std::string> reads; // the `resolved.` facts it reads
+	std::shared_ptr<Node> root;
+	size_t atoms = 0;	     // how many comparisons it makes: its specificity
+	std::set<std::string> reads; // the `resolved.` facts it reads
 };
 
 std::expected<Predicate, std::string> parse_predicate(const std::string &source,
-                              const FieldTable &fields);
+						      const FieldTable &fields);
 
 std::expected<FactSet, std::string> parse_fact_list(const Schema &schema, std::string_view text);
 
 struct ParsedRule {
-    std::string name;
-    std::shared_ptr<Node> when;
-    FactSet facts;
-    size_t specificity = 0;
-    std::set<std::string> reads;
+	std::string name;
+	std::shared_ptr<Node> when;
+	FactSet facts;
+	size_t specificity = 0;
+	std::set<std::string> reads;
 };
 
 std::expected<ParsedRule, std::string> parse_rule(const Schema &schema, const FieldTable &fields,
-                          const std::string &entry);
+						  const std::string &entry);
 
 struct RuleEntry {
-    enum class Kind { Add, Delete } kind = Kind::Add;
-    std::string text; // Add: the whole rule
-    std::string name; // the rule's name, or the one to delete
+	enum class Kind { Add, Delete } kind = Kind::Add;
+	std::string text; // Add: the whole rule
+	std::string name; // the rule's name, or the one to delete
 };
 
 RuleEntry parse_rule_entry(std::string_view raw);

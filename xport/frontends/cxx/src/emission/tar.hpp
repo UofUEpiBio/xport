@@ -8,8 +8,8 @@
 namespace xport {
 
 struct TarEntry {
-    std::string path;
-    std::string contents;
+	std::string path;
+	std::string contents;
 };
 
 std::expected<std::string, std::string> write_tar(std::vector<TarEntry> entries);

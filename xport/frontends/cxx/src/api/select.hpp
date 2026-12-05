@@ -10,8 +10,8 @@
 namespace xport {
 
 struct Selection {
-    Extraction model;
-    std::vector<std::string> includes;
+	Extraction model;
+	std::vector<std::string> includes;
 };
 
 Selection select(const Options &options, Extraction extraction);

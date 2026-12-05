@@ -12,27 +12,27 @@
 namespace xport {
 
 struct InferContracts {
-    OwnershipResolver &ownership;
-    DirectionResolver &direction;
-    ConsumeResolver &consume;
+	OwnershipResolver &ownership;
+	DirectionResolver &direction;
+	ConsumeResolver &consume;
 };
 
 struct StatedFacts {
-    contracts::FactSet result;					// ownership, parent
-    std::unordered_map<std::string, contracts::FactSet> directions; // by parameter: direction
-    std::unordered_map<std::string, ConsumeDirectives> consumes;	// by parameter
+	contracts::FactSet result;					// ownership, parent
+	std::unordered_map<std::string, contracts::FactSet> directions; // by parameter: direction
+	std::unordered_map<std::string, ConsumeDirectives> consumes;	// by parameter
 };
 
 void infer(Extraction &extraction);
 
 std::expected<void, std::string> infer_function(const Extraction &extraction, Function &function,
-                        std::vector<Warning> &warnings,
-                        InferContracts &contracts,
-                        const StatedFacts &stated = {});
+						std::vector<Warning> &warnings,
+						InferContracts &contracts,
+						const StatedFacts &stated = {});
 
 struct Receiver {
-    Access access;
-    std::string why;
+	Access access;
+	std::string why;
 };
 
 Receiver receiver_of(const Function &f);

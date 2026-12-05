@@ -7,10 +7,10 @@
 inline int failures = 0;
 
 inline void check(bool ok, const char *what) {
-    if (!ok) {
-        std::fprintf(stderr, "FAILED: %s\n", what);
-        failures++;
-    }
+	if (!ok) {
+		std::fprintf(stderr, "FAILED: %s\n", what);
+		failures++;
+	}
 }
 
 inline void check(bool ok, const std::string &what) { check(ok, what.c_str()); }

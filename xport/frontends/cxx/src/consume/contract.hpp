@@ -15,41 +15,41 @@
 namespace xport {
 
 struct ConsumeSite : SignaturePosition {
-    FunctionKind function = FunctionKind::Free;
-    Form form = Form::Value;
-    bool copyable = false; // the class can be copied
+	FunctionKind function = FunctionKind::Free;
+	Form form = Form::Value;
+	bool copyable = false; // the class can be copied
 };
 
 enum class Transfer {
-    Copy,	 // a copy of the object, which stays in the handle
-    Move,	 // the object moves out of the handle
-    Borrow,	 // the object stays where it is, for the call
-    Share,	 // the callee shares ownership
-    Observe, // the callee observes it without owning it
+	Copy,	 // a copy of the object, which stays in the handle
+	Move,	 // the object moves out of the handle
+	Borrow,	 // the object stays where it is, for the call
+	Share,	 // the callee shares ownership
+	Observe, // the callee observes it without owning it
 };
 
 namespace contracts {
 template <> struct Vocabulary<Transfer> {
-    static constexpr Transfer last = Transfer::Observe;
-    static constexpr Named<Transfer> names[] = {
-        {Transfer::Copy, "copy"},	    {Transfer::Move, "move"},
-        {Transfer::Borrow, "borrow"},   {Transfer::Share, "share"},
-        {Transfer::Observe, "observe"},
-    };
+	static constexpr Transfer last = Transfer::Observe;
+	static constexpr Named<Transfer> names[] = {
+	    {Transfer::Copy, "copy"},	    {Transfer::Move, "move"},
+	    {Transfer::Borrow, "borrow"},   {Transfer::Share, "share"},
+	    {Transfer::Observe, "observe"},
+	};
 };
 } // namespace contracts
 
 struct ConsumeDirectives {
-    std::optional<Own> ownership;
-    std::optional<bool> nullable;
-    std::optional<bool> writable;
+	std::optional<Own> ownership;
+	std::optional<bool> nullable;
+	std::optional<bool> writable;
 };
 
 struct ConsumedArgument {
-    Own own = Own::Borrowed;
-    bool writable = false;
-    bool nullable = false;
-    std::string nullable_by; // "config fact" or "rule NAME" when a source chose it
+	Own own = Own::Borrowed;
+	bool writable = false;
+	bool nullable = false;
+	std::string nullable_by; // "config fact" or "rule NAME" when a source chose it
 };
 
 const contracts::Schema &consume_schema();
@@ -58,20 +58,20 @@ std::expected<contracts::FactSet, std::string> parse_consume_facts(std::string_v
 
 class ConsumeResolver {
 public:
-    static std::expected<ConsumeResolver, std::string>
-    make(const std::vector<std::string> &facts, const std::vector<std::string> &rules,
-         RuleProfile profile = RuleProfile::Modern);
-    ConsumeResolver(ConsumeResolver &&) noexcept;
-    ConsumeResolver &operator=(ConsumeResolver &&) noexcept;
-    ~ConsumeResolver();
+	static std::expected<ConsumeResolver, std::string>
+	make(const std::vector<std::string> &facts, const std::vector<std::string> &rules,
+	     RuleProfile profile = RuleProfile::Modern);
+	ConsumeResolver(ConsumeResolver &&) noexcept;
+	ConsumeResolver &operator=(ConsumeResolver &&) noexcept;
+	~ConsumeResolver();
 
-    std::expected<ConsumedArgument, std::string> resolve(const ConsumeSite &site,
-                                 const ConsumeDirectives &directives);
-    std::vector<std::string> unused() const;
+	std::expected<ConsumedArgument, std::string> resolve(const ConsumeSite &site,
+							     const ConsumeDirectives &directives);
+	std::vector<std::string> unused() const;
 
 private:
-    explicit ConsumeResolver(contracts::Client client);
-    contracts::Client client_;
+	explicit ConsumeResolver(contracts::Client client);
+	contracts::Client client_;
 };
 
 } // namespace xport

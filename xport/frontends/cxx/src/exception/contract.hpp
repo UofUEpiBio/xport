@@ -16,9 +16,9 @@ enum class Reporting { Exceptions, Status };
 
 namespace contracts {
 template <> struct Vocabulary<Reporting> {
-    static constexpr Reporting last = Reporting::Status;
-    static constexpr Named<Reporting> names[] = {{Reporting::Exceptions, "exceptions"},
-                             {Reporting::Status, "status"}};
+	static constexpr Reporting last = Reporting::Status;
+	static constexpr Named<Reporting> names[] = {{Reporting::Exceptions, "exceptions"},
+						     {Reporting::Status, "status"}};
 };
 } // namespace contracts
 
@@ -27,13 +27,13 @@ inline constexpr contracts::Key<Reporting> reporting{"reporting"};
 }
 
 struct ExceptionSite : SignaturePosition {
-    ExceptionSite() {
-        where = "function";
-        parameter = function_target;
-    }
+	ExceptionSite() {
+		where = "function";
+		parameter = function_target;
+	}
 
-    FunctionKind function = FunctionKind::Free;
-    bool noexcept_declared = false; // evidence: the function says it cannot throw
+	FunctionKind function = FunctionKind::Free;
+	bool noexcept_declared = false; // evidence: the function says it cannot throw
 };
 
 const contracts::Schema &exception_schema();
@@ -41,24 +41,24 @@ std::expected<contracts::FactSet, std::string> parse_exception_facts(std::string
 
 class ExceptionResolver {
 public:
-    static std::expected<ExceptionResolver, std::string>
-    make(const std::vector<std::string> &facts, const std::vector<std::string> &rules,
-         RuleProfile profile = RuleProfile::Modern);
-    ExceptionResolver(ExceptionResolver &&) noexcept;
-    ExceptionResolver &operator=(ExceptionResolver &&) noexcept;
-    ~ExceptionResolver();
+	static std::expected<ExceptionResolver, std::string>
+	make(const std::vector<std::string> &facts, const std::vector<std::string> &rules,
+	     RuleProfile profile = RuleProfile::Modern);
+	ExceptionResolver(ExceptionResolver &&) noexcept;
+	ExceptionResolver &operator=(ExceptionResolver &&) noexcept;
+	~ExceptionResolver();
 
-    struct Decision {
-        bool status_only = false;
-        std::string stated_by; // "config fact" or "rule NAME" when a source chose it
-    };
-    std::expected<Decision, std::string> status_only(const ExceptionSite &site,
-                             const contracts::FactSet &stated);
-    std::vector<std::string> unused() const;
+	struct Decision {
+		bool status_only = false;
+		std::string stated_by; // "config fact" or "rule NAME" when a source chose it
+	};
+	std::expected<Decision, std::string> status_only(const ExceptionSite &site,
+							 const contracts::FactSet &stated);
+	std::vector<std::string> unused() const;
 
 private:
-    explicit ExceptionResolver(contracts::Client client);
-    contracts::Client client_;
+	explicit ExceptionResolver(contracts::Client client);
+	contracts::Client client_;
 };
 
 } // namespace xport

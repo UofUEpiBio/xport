@@ -8,7 +8,7 @@
 namespace xport {
 
 std::optional<std::string> relative_to_roots(const std::string &file,
-                         const std::vector<std::string> &roots);
+					     const std::vector<std::string> &roots);
 
 } // namespace xport
 
