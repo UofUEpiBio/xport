@@ -2,7 +2,7 @@
 Language: Cpp
 BasedOnStyle: LLVM
 AccessModifierOffset: -8
-ColumnLimit: 100
+ColumnLimit: 120
 UseTab: Always
 IndentWidth: 8
 TabWidth: 8
