@@ -1,7 +1,7 @@
 f::shout
   kind: free function
   shim symbol: xp_features__f_shout__7b53afde
-  source: f::shout at features.h:27
+  source: f::shout at features.h:28
   decided by: inferred (a free function)
   throws: no nameable std::exception type found
   s: string; owned, read-only, non-null
@@ -11,7 +11,7 @@ f::shout
 f::next
   kind: free function
   shim symbol: xp_features__f_next__1fc80ff6
-  source: f::next at features.h:28
+  source: f::next at features.h:29
   decided by: inferred (a free function)
   throws: no nameable std::exception type found
   c: enum f::Color; owned, read-only, non-null
@@ -21,7 +21,7 @@ f::next
 f::mid
   kind: free function
   shim symbol: xp_features__f_mid__caaa0bd2
-  source: f::mid at features.h:29
+  source: f::mid at features.h:30
   decided by: inferred (a free function)
   throws: no nameable std::exception type found
   a: struct f::Point; owned, read-only, non-null
@@ -33,7 +33,7 @@ f::mid
 f::retag
   kind: free function
   shim symbol: xp_features__f_retag__81117204
-  source: f::retag at features.h:30
+  source: f::retag at features.h:31
   decided by: inferred (a free function)
   throws: no nameable std::exception type found
   t: struct f::Tagged; owned, read-only, non-null
@@ -43,7 +43,7 @@ f::retag
 f::half
   kind: free function
   shim symbol: xp_features__f_half__efa2e06c
-  source: f::half at features.h:31
+  source: f::half at features.h:32
   decided by: inferred (a free function)
   throws: no nameable std::exception type found
   v: optional<f64>; owned, read-only, non-null
@@ -53,7 +53,7 @@ f::half
 f::pick
   kind: free function
   shim symbol: xp_features__f_pick__072ffd9d
-  source: f::pick at features.h:32
+  source: f::pick at features.h:33
   decided by: inferred (a free function)
   throws: no nameable std::exception type found
   number: bool; owned, read-only, non-null
@@ -63,7 +63,7 @@ f::pick
 f::split
   kind: free function
   shim symbol: xp_features__f_split__c89dae34
-  source: f::split at features.h:33
+  source: f::split at features.h:34
   decided by: inferred (a free function)
   throws: no nameable std::exception type found
   s: string; borrowed from unknown, read-only, non-null
@@ -73,7 +73,7 @@ f::split
 f::two
   kind: free function
   shim symbol: xp_features__f_two__d41fca0a
-  source: f::two at features.h:34
+  source: f::two at features.h:35
   decided by: inferred (a free function)
   throws: no nameable std::exception type found
   result: tuple<i32, f64>; owned, read-only, non-null
@@ -81,7 +81,7 @@ f::two
 f::fail
   kind: free function
   shim symbol: xp_features__f_fail__b303f3d3
-  source: f::fail at features.h:35
+  source: f::fail at features.h:36
   decided by: inferred (a free function)
   throws: f::Problem, std::logic_error
   level: i32; owned, read-only, non-null
@@ -97,7 +97,7 @@ struct f::Tagged
 class f::Counter
   type symbol: xp_features__type_f_Counter
   copyable: true
-  source: f::Counter at features.h:41
+  source: f::Counter at features.h:42
   decided by: inferred (a class: handles, copyable)
   constructors:
     f::Counter::new
@@ -124,7 +124,7 @@ f::Counter::new
 f::Counter::add
   kind: method of f::Counter
   shim symbol: xp_features__f_Counter_add__31fe5c53
-  source: f::Counter::add at features.h:50
+  source: f::Counter::add at features.h:47
   decided by: inferred (a public method of f::Counter)
   throws: no nameable std::exception type found
   self: class f::Counter; borrowed from unknown, writable, non-null
@@ -136,7 +136,7 @@ f::Counter::add
 f::Counter::self
   kind: method of f::Counter
   shim symbol: xp_features__f_Counter_self__50b16226
-  source: f::Counter::self at features.h:51
+  source: f::Counter::self at features.h:48
   decided by: inferred (a public method of f::Counter)
   throws: no nameable std::exception type found
   self: class f::Counter; borrowed from unknown, writable, non-null
@@ -146,7 +146,7 @@ f::Counter::self
 f::Counter::name
   kind: method of f::Counter
   shim symbol: xp_features__f_Counter_name__337eb64f
-  source: f::Counter::name at features.h:52
+  source: f::Counter::name at features.h:49
   decided by: inferred (a public method of f::Counter)
   throws: no nameable std::exception type found
   self: class f::Counter; borrowed from unknown, read-only, non-null
@@ -156,7 +156,7 @@ f::Counter::name
 f::Counter::zero
   kind: free function
   shim symbol: xp_features__f_Counter_zero__966d5bd5
-  source: f::Counter::zero at features.h:53
+  source: f::Counter::zero at features.h:50
   decided by: inferred (a free function)
   throws: no nameable std::exception type found
   result: i32; owned, read-only, non-null
@@ -210,7 +210,7 @@ f::Counter::label
 f::make
   kind: free function
   shim symbol: xp_features__f_make__20b78e19
-  source: f::make at features.h:55
+  source: f::make at features.h:53
   decided by: inferred (a free function)
   throws: no nameable std::exception type found
   start: i32; owned, read-only, non-null

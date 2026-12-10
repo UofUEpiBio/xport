@@ -35,14 +35,12 @@ std::expected<void, std::string> class_parameter(const Extraction &e, const Func
 	site.function = f.kind;
 	site.form = p.use.form;
 	site.copyable = e.classes[static_cast<size_t>(e.types[static_cast<size_t>(p.use.type)].decl)].copyable;
-
 	auto resolved = consume.resolve(site, stated);
 	if (!resolved) {
 		return std::unexpected(resolved.error());
 	}
 
 	p.use.access = {resolved->own, ParentKind::Unknown, 0, resolved->writable, resolved->nullable};
-
 	const std::string null_text =
 	    resolved->nullable ? (!resolved->nullable_by.empty() ? "nullable (" + resolved->nullable_by + ")"
 								 : std::string("nullable (the conservative default)"))
@@ -91,13 +89,11 @@ std::expected<void, std::string> class_parameter(const Extraction &e, const Func
 DirectionSite direction_site(const Function &f, const Parameter &p, DirectionKind kind) {
 	DirectionSite site;
 	static_cast<SignaturePosition &>(site) = parameter_position(f, p);
-
 	site.function = f.kind;
 	site.kind = kind;
 	site.form = p.use.form;
 	site.writable = p.use.access.writable;
 	site.written_first = p.written_first;
-
 	return site;
 }
 
@@ -114,7 +110,6 @@ std::expected<void, std::string> value_parameter(const Extraction &e, const Func
 	const FormTraits traits = traits_of(p.use.form);
 	const bool indirect = traits.pointer || traits.reference;
 	a = {indirect ? Own::Borrowed : Own::Owned, ParentKind::Unknown, 0, indirect && !traits.read_only, false};
-
 	DirectionKind kind = DirectionKind::Value;
 	bool const_elements = false;
 	if (type.kind == Kind::Callback) {
@@ -139,7 +134,6 @@ std::expected<void, std::string> value_parameter(const Extraction &e, const Func
 	}
 
 	p.dir = direction->direction;
-
 	const auto note = [&] {
 		if (!direction->stated_by.empty()) {
 			p.use.decided_by = RepresentationSource::Config;
@@ -223,7 +217,6 @@ std::expected<void, std::string> pointer_parameter(const Function &f, const Type
 							      "visible body, so an output only"
 							    : "; an output only")
 					 : "; passed in and the new value comes back (InOut)");
-
 	if (!direction->stated_by.empty()) {
 		p.use.decided_by = RepresentationSource::Config;
 		p.use.why += "; direction from " + direction->stated_by;
@@ -361,7 +354,6 @@ void describe_result(const Extraction &e, Function &f, const ResultOwnership &re
 
 	const bool cls = kind == Kind::Class;
 	const Type &type = e.types[static_cast<size_t>(use.type)];
-
 	if (kind == Kind::Pointer) {
 		borrowed(false, type.indirection.nullable);
 		use.why = "pointer result: " + type.indirection.why + "; copied before returning to the consumer";
@@ -452,7 +444,6 @@ void infer(Extraction &e) {
 	auto direction = DirectionResolver::make({}, {});
 	auto consume = ConsumeResolver::make({}, {});
 	InferContracts contracts{*ownership, *direction, *consume};
-
 	for (Function &f : e.functions) {
 		// Cannot contradict.
 		(void)infer_function(e, f, e.warnings, contracts);

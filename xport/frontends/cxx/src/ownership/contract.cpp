@@ -65,8 +65,10 @@ const contracts::SchemaBuilder<OwnershipSite> &binding() {
 									    "can be taken over)"
 									  : "");
 				       }
+
 				       return std::nullopt;
 			       });
+
 		out.constraint(
 		    "a-stated-parent-needs-a-borrowed-class-result",
 		    [](const OwnershipSite &site, const FactSet &facts,
@@ -75,16 +77,20 @@ const contracts::SchemaBuilder<OwnershipSite> &binding() {
 			    if (stated.empty() || !parent_was_stated(origins)) {
 				    return std::nullopt;
 			    }
+
 			    if (contracts::get(facts, ownership) != Own::Borrowed) {
 				    return "parent:" + stated + " only applies to a borrowed result, but this one is " +
 					   std::string(contracts::label_of(
 					       contracts::get(facts, ownership).value_or(Own::Owned)));
 			    }
+
 			    if (!site.handle && !site.borrowed_vector) {
 				    return "parent:" + stated + " only applies to a class result, but this one is not";
 			    }
+
 			    return std::nullopt;
 		    });
+
 		out.constraint("parent-self-needs-a-receiver",
 			       [](const OwnershipSite &site, const FactSet &facts,
 				  const contracts::Origins &) -> std::optional<std::string> {
@@ -93,8 +99,10 @@ const contracts::SchemaBuilder<OwnershipSite> &binding() {
 						      "this is a free "
 						      "function";
 				       }
+
 				       return std::nullopt;
 			       });
+
 		out.constraint("parent-param-names-a-class-parameter",
 			       [](const OwnershipSite &site, const FactSet &facts,
 				  const contracts::Origins &) -> std::optional<std::string> {
@@ -102,21 +110,26 @@ const contracts::SchemaBuilder<OwnershipSite> &binding() {
 				       if (contracts::tag_of(stated) != "param") {
 					       return std::nullopt;
 				       }
+
 				       const std::string name = stated.substr(param_prefix.size());
 				       const auto named =
 					   std::ranges::find(site.candidates, name, &ParentCandidate::name);
 				       if (named == site.candidates.end()) {
 					       return "parent:param:" + name + " names no parameter of this function";
 				       }
+
 				       if (!named->borrowed_handle) {
 					       return "parent:param:" + name +
 						      " must be a class parameter passed by pointer or "
 						      "reference";
 				       }
+
 				       return std::nullopt;
 			       });
+
 		return out;
 	}();
+
 	return builder;
 }
 
@@ -126,6 +139,7 @@ const std::vector<std::string> &builtin_rules() {
 	    "in "
 	    "['method', 'getter', 'setter'] => parent:self",
 	};
+
 	return rules;
 }
 

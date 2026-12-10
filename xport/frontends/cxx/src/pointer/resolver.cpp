@@ -101,6 +101,7 @@ std::expected<Indirection, std::string> PointerContractResolver::resolve_pointer
 	auto resolved = m.engine.resolve(pointer_engine_site(site), {{"directive", to_fact_set(directives)},
 								     {"annotation", to_fact_set(inline_facts)},
 								     {"config contract", to_fact_set(config)}});
+
 	if (!resolved) {
 		return std::unexpected(resolved.error());
 	}
@@ -243,6 +244,7 @@ std::expected<void, std::string> PointerContractResolver::audit(const Extraction
 			missing.push_back(f.qualified_name() + ": " + parameter + (path.empty() ? "" : " at " + path));
 		}
 	};
+
 	for (const Function &f : e.functions) {
 		for (const Parameter &p : f.params) {
 			const Type &t = e.types[static_cast<size_t>(p.use.type)];

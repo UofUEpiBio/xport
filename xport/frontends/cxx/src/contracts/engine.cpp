@@ -332,6 +332,7 @@ std::expected<void, std::string> Engine::load_rules(RuleProfile profile, const s
 		return std::ranges::any_of(
 		    impl_->rules, [&](const Rule &rule) { return rule.tier == Tier::Profile && rule.name == name; });
 	};
+
 	const auto drop = [&](const std::string &name) {
 		std::erase_if(impl_->rules,
 			      [&](const Rule &rule) { return rule.tier == Tier::Profile && rule.name == name; });
@@ -409,6 +410,7 @@ std::expected<Resolution, std::string> Engine::resolve(const Site &site, const s
 			out.origins[name] = {rule.tier == Tier::Project ? Origin::Kind::ProjectRule
 									: Origin::Kind::ProfileRule,
 					     rule.name};
+
 			out.project_rule |= rule.tier == Tier::Project;
 			out.reasons.push_back(name + " from rule " + rule.name);
 		}
@@ -530,6 +532,7 @@ std::expected<Resolution, std::string> Client::resolve(const Site &site, const F
 						    [&](const FactDef &d) { return d.name == item.first; });
 		});
 	};
+
 	FactSet own = stated;
 	defined(own);
 	return impl_->engine.resolve(site, {{"directive", std::move(own)}, {"config fact", std::move(configured)}},

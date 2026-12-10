@@ -40,6 +40,7 @@ bool c_keyword(const std::string &s) {
 	    "restrict",	 "_Bool",	   "_Complex",	    "_Imaginary", "_Atomic",  "_Generic",
 	    "_Noreturn", "_Static_assert", "_Thread_local", "_Alignas",	  "_Alignof", "register",
 	    "auto",	 "signed",	   "extern",	    "union",	  "typedef"};
+
 	return words.contains(s);
 }
 
@@ -69,6 +70,7 @@ std::expected<void, std::string> resolve_conversions(const Options &options, con
 		const auto cls = std::ranges::find_if(model.classes, [&](const auto &c) {
 			return c.qualified_name() == projection.owner || c.cxx == "::" + projection.owner;
 		});
+
 		if (cls == model.classes.end() || !owners.insert(projection.owner).second) {
 			return std::unexpected("frontend.cxx.value_projections: expected one "
 					       "projection for a known handle " +
@@ -79,14 +81,17 @@ std::expected<void, std::string> resolve_conversions(const Options &options, con
 		auto type_of = [&](const TypeUse &use) -> const Type & {
 			return model.types[static_cast<size_t>(use.type)];
 		};
+
 		auto is_owner = [&](const TypeUse &use) {
 			const Type &type = type_of(use);
 			return type.kind == Kind::Class && static_cast<size_t>(type.decl) == owner;
 		};
+
 		auto find = [&](const std::string &name, auto matches) -> std::optional<size_t> {
 			const auto fn = std::ranges::find_if(model.functions, [&](const Function &f) {
 				return (f.qualified_name() == name || f.native_qualified_name == name) && matches(f);
 			});
+
 			if (fn == model.functions.end()) {
 				return std::nullopt;
 			}
@@ -94,6 +99,7 @@ std::expected<void, std::string> resolve_conversions(const Options &options, con
 			const auto index = static_cast<size_t>(fn - model.functions.begin());
 			return plan.conversions[index] ? std::nullopt : std::optional(index);
 		};
+
 		const auto extract = find(projection.extract, [&](const Function &f) {
 			if (f.ret.form != Form::Value || type_of(f.ret).kind != Kind::Struct) {
 				return false;
@@ -106,6 +112,7 @@ std::expected<void, std::string> resolve_conversions(const Options &options, con
 			return f.kind == FunctionKind::Free && f.params.size() == 1 &&
 			       f.params[0].use.form == Form::ConstLRef && is_owner(f.params[0].use);
 		});
+
 		if (!extract) {
 			return std::unexpected(projection.extract +
 					       ": expected a const extractor of a struct value for " +
@@ -122,6 +129,7 @@ std::expected<void, std::string> resolve_conversions(const Options &options, con
 					f.params[0].use.form == Form::ConstLRef) &&
 				       is_owner(f.ret) && (f.ret.form == Form::Value || f.ret.form == Form::UniquePtr);
 			});
+
 			if (!reconstruct) {
 				return std::unexpected(*projection.reconstruct +
 						       ": expected a factory taking the projected "

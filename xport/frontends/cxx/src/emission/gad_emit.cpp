@@ -190,6 +190,7 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 	auto type_ref = [&](int model_type) {
 		return type_refs[static_cast<size_t>(plan.gad_of[static_cast<size_t>(model_type)])];
 	};
+
 	auto handle_type_of_class = [&](size_t class_index) {
 		return type_refs[static_cast<size_t>(plan.class_gad_type[class_index])];
 	};
@@ -245,12 +246,14 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 					     ind.aliasing == Aliasing::Unique ? gad::Aliasing::Unique
 									      : gad::Aliasing::Identity,
 					     gad::Fact{to_gad(ind.decided_by), ind.why}}}};
+
 			break;
 		}
 		case Kind::Array:
 			kind = gad::TypeKind{gad::TypeKind::Array{
 			    ref_of(t.args[0]),
 			    t.extent ? std::optional<int64_t>(static_cast<int64_t>(*t.extent)) : std::nullopt}};
+
 			break;
 		case Kind::Accessor:
 			kind = gad::TypeKind{gad::TypeKind::Accessor{ref_of(t.args[0])}};
@@ -293,6 +296,7 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 
 		return origin(reason, source, where, to_gad(std::max(by, name.by)));
 	};
+
 	for (size_t i = 0; i < m.enums.size(); i++) {
 		const EnumDecl &e = m.enums[i];
 		std::vector<gad::Enumerator> enumerators;
@@ -348,6 +352,7 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 		    type_ref(use.type),	    to_gad(use.access),	  gad::Fact{to_gad(use.decided_by), use.why}, layout,
 		    std::move(constraints), std::move(invocation)};
 	};
+
 	for (size_t i = 0; i < m.functions.size(); i++) {
 		const Function &f = m.functions[i];
 		std::vector<gad::Param> params;
@@ -486,6 +491,7 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 			{},
 			origin("frees the handle, and the object if the handle owns it",
 			       cls.qualified_name() + "::release", cls.where)});
+
 		std::vector<gdecl::Ref<gad::Class>> bases;
 		for (int base : cls.bases) {
 			bases.push_back(class_refs[static_cast<size_t>(base)]);

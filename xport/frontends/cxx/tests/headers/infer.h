@@ -8,6 +8,7 @@ class K {
 public:
 	K();
 };
+
 void by_value(K k);
 void by_const_ref(const K &k);
 void by_ref(K &k);
@@ -34,6 +35,7 @@ void int_pointer_read_first(ONE_CALL int *n) {
 	if (n)
 		*n = *n + 1;
 }
+
 int int_pointer_in(ONE_CALL const int *n) noexcept;
 XPORT_ANNO("xport:pointer.return=extent:one") const int *int_pointer_result();
 } // namespace t

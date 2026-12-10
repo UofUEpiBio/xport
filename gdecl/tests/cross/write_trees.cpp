@@ -12,7 +12,6 @@ main()
 	Tree tagged { Tree::Tagged { Pair<gdecl::Box<Tree>, int64_t> { branch, 7 } } };
 	Chain chain { 2, Chain { 1, std::nullopt } };
 	Bag bag { { Bag { {} }, Bag { { Bag { {} } } } } };
-
 	static_assert(std::three_way_comparable<Tree>);
 	static_assert(std::three_way_comparable<Chain>);
 	static_assert(std::equality_comparable<Bag> && !std::three_way_comparable<Bag>); // recurses through a List
@@ -31,7 +30,6 @@ main()
 	gdecl::Box<Tree> copy_of_empty { boxed };
 	(void)taken;
 	(void)copy_of_empty;
-
 	Builder b;
 	auto [r, r_t] = b.declare_forest();
 	b.define_forest(std::move(r_t), Forest { tagged, chain, bag, Color::Green, { Color::Red, Color::Blue } });

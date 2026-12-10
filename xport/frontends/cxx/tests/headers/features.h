@@ -12,16 +12,19 @@ struct Point {
 	double x;
 	double y;
 };
+
 struct Tagged {
 	std::string tag;
 	std::optional<int> rank;
 	Color color;
 	Point at;
 };
+
 class Problem : public std::runtime_error {
 public:
 	using std::runtime_error::runtime_error;
 };
+
 std::string shout(std::string_view s);
 Color next(Color c);
 Point mid(Point a, const Point &b);
@@ -35,6 +38,7 @@ void fail(int level) {
 		throw Problem("too high");
 	throw std::logic_error("no");
 }
+
 class Counter {
 public:
 	int count = 0;
@@ -45,5 +49,6 @@ public:
 	const std::string &name() const;
 	static int zero();
 };
+
 std::unique_ptr<Counter> make(int start);
 } // namespace f

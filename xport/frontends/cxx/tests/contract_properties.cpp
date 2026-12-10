@@ -297,7 +297,6 @@ void contract_property_checks() {
 	const auto consume_sites_all = consume_sites();
 	const auto ownership_sites_all = ownership_sites();
 	const auto pointer_sites_all = pointer_constraint_sites();
-
 	{
 		Tally t;
 		tally(direction_schema(), direction_sites_all, direction_engine_site,

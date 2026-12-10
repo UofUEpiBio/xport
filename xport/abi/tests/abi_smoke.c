@@ -11,7 +11,6 @@ sample(void)
 	random_state ^= random_state << 13;
 	random_state ^= random_state >> 17;
 	random_state ^= random_state << 5;
-
 	return random_state;
 }
 
@@ -34,7 +33,6 @@ check_dense_buffer(void)
 	extent = 3;
 	stride = -1;
 	array.flags = XP_ARRAY_CONTIGUOUS;
-
 	return xp_array_dense_data(&array, sizeof(*data)) == NULL;
 }
 
@@ -82,7 +80,6 @@ check_arrays(void)
 				    (ptrdiff_t)row * strides[0] + (ptrdiff_t)col * strides[1];
 				const int valid = expected >= 0 &&
 				    (size_t)expected < array.capacity;
-
 				if (xp_array_index(&array, row * shape[1] + col, &actual) !=
 					valid ||
 				    (valid && actual != (size_t)expected)) {
@@ -116,7 +113,6 @@ main(void)
 
 	xp_error_free(e);
 	xp_error_free(NULL);
-
 	e = xp_error_new(XP_ERR_UNSUPPORTED, NULL, NULL);
 	if (e == NULL || e->message[0] != '\0' || e->type_name[0] != '\0') {
 		fprintf(stderr, "null message must become empty\n");
@@ -124,7 +120,6 @@ main(void)
 	}
 
 	xp_error_free(e);
-
 	if (sizeof(xp_status) != 4 || sizeof(xp_str) != 2 * sizeof(void *)) {
 		fprintf(stderr, "unexpected layout\n");
 		return 1;

@@ -18,6 +18,7 @@ struct Codec {
 		out = value;
 	}
 };
+
 using Adaptor = xport::Callback<std::function<long(int)>, int64_t(int32_t), Codec>;
 
 static xp_status receive(void *context, const void *value, xp_error **) {
@@ -48,16 +49,15 @@ int main() {
 	const xp_callback input{consumer_call, &consumer,
 				[](void *data) { ++static_cast<Consumer *>(data)->references; },
 				[](void *data) { --static_cast<Consumer *>(data)->references; }};
+
 	xp_callback returned = Adaptor::to_c(Adaptor::from_c(input));
 	assert(consumer.references == 1);
 	returned.retain(returned.userdata);
 	returned.release(returned.userdata);
-
 	int32_t argument = 3;
 	int64_t result = 0;
 	xp_error *error = nullptr;
 	const void *args[] = {&argument};
-
 	assert(returned.fn(returned.userdata, args, receive, &result, &error) == XP_OK);
 	assert(result == 5 && error == nullptr);
 	argument = -1;
@@ -66,7 +66,6 @@ int main() {
 	xp_error_free(error);
 	returned.release(returned.userdata);
 	assert(consumer.references == 0);
-
 	bool unwound = false;
 	struct Scope {
 		bool &unwound;

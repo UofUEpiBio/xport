@@ -44,6 +44,7 @@ struct Problem {
 		ForeignRef,    // a Ref from another builder, or one that was never declared
 		OutOfMemory
 	};
+
 	Kind kind;
 	std::string node_type;	     // UndefinedNode, Cycle
 	uint32_t id = 0;	     // the builder's id of the node
@@ -293,21 +294,25 @@ to_value(const Canon &, int64_t x)
 {
 	return { x };
 }
+
 [[nodiscard]] inline Value
 to_value(const Canon &, double x)
 {
 	return { x };
 }
+
 [[nodiscard]] inline Value
 to_value(const Canon &, bool x)
 {
 	return { x };
 }
+
 [[nodiscard]] inline Value
 to_value(const Canon &, const std::string &x)
 {
 	return { x };
 }
+
 [[nodiscard]] inline Value
 to_value(const Canon &, const Bytes &x)
 {
@@ -709,6 +714,7 @@ class Decoder {
 
 		(void)fail<int>(std::string(ctor) + " expects " + std::to_string(expected_fields) + " fields, found " +
 		    std::to_string(v.fields.size()));
+
 		return false;
 	}
 
@@ -925,6 +931,7 @@ read_tuple(Decoder &d, std::span<const Value> items, std::index_sequence<Is...>)
 		auto at = d.index(Is);
 		return from_value(d, items[Is], As<Ts> {});
 	}()... };
+
 	if (!(std::get<Is>(parts).has_value() && ...)) {
 		return std::nullopt;
 	}
@@ -1028,12 +1035,14 @@ ref_ids(const Ref<T> &r)
 {
 	return { r.id() };
 }
+
 template <class T>
 std::vector<uint32_t>
 ref_ids(const std::optional<Ref<T>> &r)
 {
 	return r ? std::vector<uint32_t> { r->id() } : std::vector<uint32_t> {};
 }
+
 template <class R>
 	requires std::ranges::input_range<R>
 std::vector<uint32_t>
@@ -1072,6 +1081,7 @@ cycles(const Table<Body> &t, Next next)
 		uint32_t v;
 		size_t edge;
 	};
+
 	std::vector<Frame> calls;
 	std::vector<std::vector<uint32_t>> out;
 	uint32_t counter = 0;
@@ -1081,6 +1091,7 @@ cycles(const Table<Body> &t, Next next)
 		on_stack[v] = true;
 		calls.push_back({ v, 0 });
 	};
+
 	for (uint32_t root = 0; root < n; root++) {
 		if (index[root] != unvisited) {
 			continue;
@@ -1109,6 +1120,7 @@ cycles(const Table<Body> &t, Next next)
 					on_stack[w] = false;
 					scc.push_back(t.ids[w]);
 				} while (w != v);
+
 				if (scc.size() > 1 || self_loop[v]) {
 					std::sort(scc.begin(), scc.end());
 					out.push_back(std::move(scc));

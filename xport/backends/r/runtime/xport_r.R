@@ -17,6 +17,7 @@
                   by_arity = split(seq_along(spec$candidates), arity),
                   cacheable = spec$cacheable && any(duplicated(arity)),
                   cache = new.env(parent = emptyenv()))
+
     assign(id, table, envir = .xp_tables)
   }
 

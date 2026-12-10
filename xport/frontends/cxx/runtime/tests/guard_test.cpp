@@ -46,7 +46,6 @@ int main() {
 	xp_error *err = reinterpret_cast<xp_error *>(1); // garbage: guard must reset it
 	int result = 0;
 	check(xport::guard(&err, {}, [&] { result = 7; }) == XP_OK && err == nullptr && result == 7, "a normal call");
-
 	std::string message;
 	check(name_of<NameSource::Hardcoded>(lib::Problem("boom"), &message) == "lib::Problem" && message == "boom",
 	      "hardcoded: a listed type has its listed name, and its message");
@@ -84,7 +83,6 @@ int main() {
 		  failure != nullptr && failure->kind == XP_ERR_WRONG_TYPE && std::string(failure->message) == "nope",
 	      "a runtime Failure keeps its kind and message");
 	xp_error_free(failure);
-
 	if (failures == 0) {
 		std::printf("ok: xport guard\n");
 	}

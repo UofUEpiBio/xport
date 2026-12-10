@@ -84,7 +84,6 @@ template <class T> std::string rtti_name(const T &e) {
 
 template <NameSource Mode, class T> std::string specific_name(const T &e, const char *literal) {
 	(void)e;
-
 	if constexpr (Mode == NameSource::Hardcoded || Mode == NameSource::PreferHardcoded) {
 		return literal;
 	} else {
@@ -99,7 +98,6 @@ template <NameSource Mode, class T> std::string specific_name(const T &e, const 
 
 template <NameSource Mode> std::string generic_name(const std::exception &e) {
 	(void)e;
-
 	if constexpr (Mode == NameSource::Hardcoded) {
 		return "std::exception";
 	} else {
@@ -120,7 +118,6 @@ xp_status chain(xp_error **err, const char *const *names, Body &body) {
 		return XP_OK;
 	} else {
 		using T = std::tuple_element_t<N - 1, Types>;
-
 		try {
 			return chain<Mode, Types, N - 1>(err, names, body);
 		} catch (const T &e) {
@@ -221,7 +218,6 @@ public:
 		auto buffer = std::make_unique<T[]>(count);
 		T *data = buffer.get();
 		buffers_.emplace_back(std::move(buffer));
-
 		return data;
 	}
 };
@@ -257,7 +253,6 @@ template <class T> T array_element(const xp_array &array, size_t index) {
 
 	T value;
 	::memcpy(&value, static_cast<const unsigned char *>(array.data) + physical * sizeof(T), sizeof(T));
-
 	return value;
 }
 
@@ -316,7 +311,6 @@ inline size_t accessor_size(const xp_accessor &accessor) {
 	xp_error *error = nullptr;
 	const auto status = accessor.size(accessor.ctx, &size, &error);
 	check_accessor(status, error);
-
 	return size;
 }
 
@@ -325,7 +319,6 @@ template <class T> T accessor_element(const xp_accessor &accessor, size_t index)
 	xp_error *error = nullptr;
 	const auto status = accessor.get(accessor.ctx, index, &value, &error);
 	check_accessor(status, error);
-
 	return value;
 }
 
@@ -431,17 +424,14 @@ struct Callback<std::function<Result(Args...)>, AbiResult(AbiArgs...), Codec> {
 		ResultStorage storage;
 		std::tuple<AbiArgs...> converted{};
 		(Codec::encode_arg(std::integral_constant<size_t, I>{}, args, std::get<I>(converted), storage), ...);
-
 		const std::array<const void *, sizeof...(Args)> pointers{&std::get<I>(converted)...};
 		xp_error *error = nullptr;
 		Reply reply;
 		reply.retained = &retained;
 		reply.arguments = &storage;
-
 		const auto status = callback.fn(callback.userdata, pointers.data(),
 						std::is_void_v<Result> ? nullptr : &receive, &reply, &error);
 		check(status, error);
-
 		if constexpr (!std::is_void_v<Result>) {
 			if (!reply.value) {
 				throw Failure{XP_ERR_INVALID_ARGUMENT, "callback omitted its result"};
@@ -504,7 +494,6 @@ struct Callback<std::function<Result(Args...)>, AbiResult(AbiArgs...), Codec> {
 			Codec::encode_result(call(), result, storage, inputs);
 			inputs.write_back();
 			xp_error *error = nullptr;
-
 			const auto status = sink(context, &result, &error);
 			check(status, error);
 		}
@@ -664,7 +653,6 @@ template <class T> struct Pin {
 
 			PinToken token = root->pin_root();
 			token.hold = hold;
-
 			return token;
 		}
 
@@ -730,7 +718,6 @@ template <class T> xp_handle new_owned(std::unique_ptr<T> object, const xp_type_
 	auto *slot = new Slot<T>;
 	slot->kind = Slot<T>::Kind::Owned;
 	slot->owned = std::move(object);
-
 	return detail::make(slot, type);
 }
 
@@ -767,7 +754,6 @@ xp_handle new_borrowed(T *object, const xp_type_info *type, std::shared_ptr<cons
 	auto slot = std::make_unique<Slot<Value>>();
 	slot->borrowed = const_cast<Value *>(object);
 	slot->writable = writable && !std::is_const_v<T>;
-
 	if (parent) {
 		slot->source = std::make_shared<BorrowSource>();
 		slot->source->parent = std::move(parent);
@@ -788,7 +774,6 @@ xp_accessor handle_accessor(const std::vector<T> &values, const xp_type_info *ty
 
 	auto *buffer = storage.allocate<Buffer>(1);
 	*buffer = {values, type, std::move(parent), writable};
-
 	return {
 	    buffer,
 	    [](void *ctx, size_t *out, xp_error **err) -> xp_status {
@@ -813,11 +798,9 @@ xp_accessor handle_accessor(const std::vector<T> &values, const xp_type_info *ty
 			    auto &handle = *static_cast<xp_handle *>(out);
 			    if constexpr (Shared) {
 				    const auto &value = source.values[index];
-
 				    if (source.parent) {
 					    handle =
 						new_borrowed(value.get(), source.type, source.parent, source.writable);
-
 					    if (handle.ptr) {
 						    using Object = typename T::element_type;
 						    static_cast<Slot<Object> *>(handle.ptr)->shared = value;
@@ -1036,7 +1019,6 @@ inline void pin_graph_changed(std::shared_ptr<PinState> state) {
 	while (!queue.empty()) {
 		auto next = std::move(queue.back());
 		queue.pop_back();
-
 		try {
 			pin_collect(next);
 		} catch (...) {
@@ -1059,7 +1041,6 @@ template <class T> void release_handle(xp_handle h, const xp_type_info *expected
 		state->released = true;
 		state->doomed = std::shared_ptr<void>(slot, [](void *p) { delete static_cast<Slot<T> *>(p); });
 		pin_graph_changed(std::move(state));
-
 		return;
 	}
 
@@ -1077,19 +1058,16 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true, bool
 	out.writable = slot.writable;
 	out.slot = &slot;
 	out.pin_slot = [](void *s) { return static_cast<Slot<T> *>(s)->pin_state(); };
-
 	switch (slot.kind) {
 	case Slot<T>::Kind::Owned:
 		out.ptr = slot.owned.get();
 		out.retained = &slot.retained;
 		out.pinned = &slot.pinned;
 		break;
-
 	case Slot<T>::Kind::Shared:
 		out.hold = slot.shared;
 		out.ptr = slot.shared.get();
 		break;
-
 	case Slot<T>::Kind::Weak:
 		if (auto locked = slot.weak.lock()) {
 			out.ptr = locked.get();
@@ -1101,7 +1079,6 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true, bool
 		}
 
 		break;
-
 	case Slot<T>::Kind::Borrowed:
 		for (std::shared_ptr<const BorrowSource> source = slot.source; source != nullptr;
 		     source = source->parent) {
@@ -1146,7 +1123,6 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true, bool
 				slot.source->pin_root = [&slot] { return PinToken(slot.pin_state(), nullptr); };
 				slot.source->retained = &slot.retained;
 				slot.source->pinned = &slot.pinned;
-
 				break;
 			case Slot<T>::Kind::Shared:
 			case Slot<T>::Kind::Weak:
@@ -1161,6 +1137,7 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true, bool
 
 					return PinToken(nullptr, object);
 				};
+
 				break;
 			case Slot<T>::Kind::Borrowed:
 				break;
@@ -1238,7 +1215,6 @@ xp_callback_handle borrow_callback_argument(T *object, const xp_type_info *type,
 	const auto value = new_borrowed(object, type, scope.life);
 	scope.slot.reset(static_cast<Slot<Value> *>(value.ptr));
 	storage.remember_parent(index, scope.life, !std::is_const_v<T>);
-
 	return callback_borrow_descriptor<Value>(value, !std::is_const_v<T>);
 }
 
@@ -1253,7 +1229,6 @@ T *pin_callback_argument(xp_callback_handle handle, const xp_type_info *type, bo
 	auto &pinned = *storage.allocate<Pin<Value>>(1);
 	pinned = pin_value(handle.value, type, !std::is_const_v<T>, true);
 	storage.remember_parent(index, pinned.source, pinned.writable);
-
 	return pinned.ptr;
 }
 
@@ -1292,7 +1267,6 @@ xp_callback_borrowed write_borrowed_callback_result(T *object, const xp_type_inf
 	auto &slot = *storage.allocate<std::unique_ptr<Slot<Value>>>(1);
 	const auto value = new_borrowed(object, type, parent.source, parent.writable);
 	slot.reset(static_cast<Slot<Value> *>(value.ptr));
-
 	return {callback_borrow_descriptor<Value>(value, parent.writable && !std::is_const_v<T>), index};
 }
 
@@ -1310,7 +1284,6 @@ template <class T> T take_value(xp_handle h, const xp_type_info *expected) {
 		detail::require_free_of_retained(slot, expected);
 		slot.taken = true;
 		slot.invalidate_borrows();
-
 		return std::move(*slot.owned);
 	}
 }
@@ -1343,10 +1316,8 @@ template <class T> std::shared_ptr<T> take_shared(xp_handle h, const xp_type_inf
 		slot.shared = std::shared_ptr<T>(std::move(slot.owned));
 		slot.kind = Slot<T>::Kind::Shared;
 		return slot.shared;
-
 	case Slot<T>::Kind::Shared:
 		return slot.shared;
-
 	case Slot<T>::Kind::Weak: {
 		std::shared_ptr<T> locked = slot.weak.lock();
 		if (!locked) {
@@ -1355,7 +1326,6 @@ template <class T> std::shared_ptr<T> take_shared(xp_handle h, const xp_type_inf
 
 		return locked;
 	}
-
 	case Slot<T>::Kind::Borrowed:
 		break;
 	}

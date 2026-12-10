@@ -28,11 +28,13 @@ str(const char *s)
 {
 	return gdecl::Value { std::string(s) };
 }
+
 static gdecl::Value
 num(int64_t i)
 {
 	return gdecl::Value { i };
 }
+
 static gdecl::Value
 arr(gdecl::Array items)
 {
@@ -103,12 +105,15 @@ toy_errors()
 		gdecl::Canon c;
 		return to_value(c, meta());
 	}();
+
 	auto cls = [&](const char *name, gdecl::Array bases) {
 		return arr({ num(0), str(name), arr(std::move(bases)), arr({}), m });
 	};
+
 	auto doc = [&](gdecl::Value root, gdecl::Array nodes) {
 		return arr({ str("Toy"), std::move(root), arr(std::move(nodes)) });
 	};
+
 	const gdecl::Value api = arr({ num(2), arr({ num(0) }), arr({}) });
 	check(first_problem<Graph>(doc(num(1), { cls("A", {}), api })) == "ok", "a hand-built document reads");
 	check(first_problem<Graph>(arr({ str("Other"), num(1), arr({}) })) ==

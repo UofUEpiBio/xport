@@ -24,14 +24,12 @@ Selection select(const Options &options, Extraction in) {
 	model.classes = std::move(in.classes);
 	model.skipped = std::move(in.skipped);
 	model.warnings = std::move(in.warnings);
-
 	std::vector<Function> kept;
 	for (Function &f : in.functions) {
 		if (f.owner < 0 && f.kind == FunctionKind::Free) {
 			if (excluded(f, options.exclude_namespaces)) {
 				model.skipped.push_back(
 				    {f.qualified_name(), f.where.file, f.where.line, "in an excluded namespace", true});
-
 				continue;
 			}
 
@@ -60,6 +58,7 @@ Selection select(const Options &options, Extraction in) {
 		    method_names.contains(f.qualified_name())) {
 			model.skipped.push_back({f.qualified_name(), f.where.file, f.where.line,
 						 "a field and a method have the same name"});
+
 			dropped.insert(i);
 		}
 	}
@@ -78,6 +77,7 @@ Selection select(const Options &options, Extraction in) {
 					   : std::pair<std::string, std::string>(
 						 model.classes[static_cast<size_t>(f.owner)].qualified_name(), "");
 		};
+
 		return key(a) < key(b);
 	});
 

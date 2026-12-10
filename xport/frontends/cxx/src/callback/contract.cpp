@@ -17,6 +17,7 @@ const contracts::SchemaBuilder<CallbackSite> &binding() {
 		out.fact(invocation_fact, {.rules_may_set = false, .expected = "calling_thread or any_thread"});
 		return out;
 	}();
+
 	return builder;
 }
 
@@ -68,7 +69,6 @@ CallbackContractResolver::resolve(const CallbackSite &site, const contracts::Fac
 	m.ledger.record(site.declaration, site.instance, site.parameter, site.path);
 	bool any_config = false;
 	const contracts::FactSet configured = m.table.lookup(site.declaration, site.parameter, site.path, any_config);
-
 	auto resolved = m.engine.resolve(binding().site(site, site.where),
 					 {{"annotation", inline_facts}, {"config contract", configured}});
 	if (!resolved) {

@@ -52,6 +52,7 @@ public:
 		bool status_only = false;
 		std::string stated_by; // "config fact" or "rule NAME" when a source chose it
 	};
+
 	std::expected<Decision, std::string> status_only(const ExceptionSite &site, const contracts::FactSet &stated);
 	std::vector<std::string> unused() const;
 

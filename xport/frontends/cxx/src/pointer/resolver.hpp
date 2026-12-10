@@ -32,6 +32,7 @@ public:
 		Lifetime lifetime = Lifetime::Call;
 		std::string reason;
 	};
+
 	std::expected<HandleAnswer, std::string> resolve_handle(const PointerSite &site,
 								const PointerFacts &inline_facts);
 

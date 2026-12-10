@@ -15,6 +15,7 @@ std::string_view trim(std::string_view s) {
 	while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
 		s.remove_prefix(1);
 	}
+
 	while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) {
 		s.remove_suffix(1);
 	}
@@ -125,29 +126,37 @@ void add_constraints(contracts::SchemaBuilder<PointerSite> &out) {
 		if (s.writable == true && site.pointee_const) {
 			return "writable:true contradicts the const pointee";
 		}
+
 		return std::nullopt;
 	});
+
 	add("a-reference-has-extent-one", [](const PointerSite &site, const Stated &s) -> Complaint {
 		if (site.reference && s.kind != extent_one) {
 			return "a reference always refers to one value, so its extent must be "
 			       "one";
 		}
+
 		return std::nullopt;
 	});
+
 	add("extent-param-names-another-parameter", [](const PointerSite &site, const Stated &s) -> Complaint {
 		if (site.reference || s.kind != extent_param) {
 			return std::nullopt;
 		}
+
 		if (!site.top_level_parameter) {
 			return "extent:param:NAME only works when the pointer is a whole "
 			       "parameter, not inside a collection or callable";
 		}
+
 		const std::string name = s.extent.substr(std::string("param:").size());
 		if (extent_parameter(site, name) < 0) {
 			return "extent:param:" + name + " must name another parameter of this function";
 		}
+
 		return std::nullopt;
 	});
+
 	add("a-reference-is-never-null", [](const PointerSite &site, const Stated &s) -> Complaint {
 		if (site.reference && s.nullable) {
 			return "a reference cannot be nullable";
@@ -155,6 +164,7 @@ void add_constraints(contracts::SchemaBuilder<PointerSite> &out) {
 
 		return std::nullopt;
 	});
+
 	add("a-buffer-is-never-null", [](const PointerSite &site, const Stated &s) -> Complaint {
 		if (!site.reference && s.kind != extent_one && s.nullable) {
 			return "a buffer is storage the call needs, so it cannot be nullable";
@@ -162,6 +172,7 @@ void add_constraints(contracts::SchemaBuilder<PointerSite> &out) {
 
 		return std::nullopt;
 	});
+
 	add("provider-storage-lasts-the-call", [](const PointerSite &site, const Stated &s) -> Complaint {
 		if (!site.input && s.lifetime && *s.lifetime != Lifetime::Call) {
 			return "lifetime:" + std::string(contracts::label_of(*s.lifetime)) +
@@ -169,8 +180,10 @@ void add_constraints(contracts::SchemaBuilder<PointerSite> &out) {
 			       "call "
 			       "returns";
 		}
+
 		return std::nullopt;
 	});
+
 	add("object-lifetime-needs-an-object", [](const PointerSite &site, const Stated &s) -> Complaint {
 		if (site.input && s.lifetime == Lifetime::Object && !site.has_object) {
 			return "lifetime:object needs a receiver or constructed object to hold "
@@ -178,24 +191,30 @@ void add_constraints(contracts::SchemaBuilder<PointerSite> &out) {
 			       "storage; a free function can use lifetime:call or "
 			       "lifetime:program";
 		}
+
 		return std::nullopt;
 	});
+
 	add("identity-aliasing-needs-another-pointer", [](const PointerSite &site, const Stated &s) -> Complaint {
 		if (s.is_writable() && !site.nested && s.alias == Aliasing::Identity) {
 			return "alias:identity needs another pointer in the same value to "
 			       "alias "
 			       "with";
 		}
+
 		return std::nullopt;
 	});
+
 	add("identity-aliasing-is-unsupported", [](const PointerSite &site, const Stated &s) -> Complaint {
 		if (s.is_writable() && site.nested && s.alias == Aliasing::Identity) {
 			return "alias:identity is not supported yet (the shim cannot share "
 			       "pointee "
 			       "slots)";
 		}
+
 		return std::nullopt;
 	});
+
 	// An unknown lifetime is not `call`, so a writable input pointer needs one stated.
 	add("a-writable-input-cannot-outlive-the-call", [](const PointerSite &site, const Stated &s) -> Complaint {
 		if (site.input && s.is_writable() && s.lifetime != Lifetime::Call) {
@@ -204,14 +223,17 @@ void add_constraints(contracts::SchemaBuilder<PointerSite> &out) {
 			       "writes would not reach the consumer (use writable:false or "
 			       "lifetime:call)";
 		}
+
 		return std::nullopt;
 	});
+
 	add("provider-storage-is-not-writable", [](const PointerSite &site, const Stated &s) -> Complaint {
 		if (!site.input && s.is_writable()) {
 			return "a writable pointer into provider storage needs write-through, "
 			       "which is not supported; state writable:false to copy it as a "
 			       "snapshot";
 		}
+
 		return std::nullopt;
 	});
 }
@@ -259,6 +281,7 @@ const contracts::SchemaBuilder<PointerSite> &binding() {
 								  "extent:one for a single value, extent:N, "
 								  "extent:param:NAME or extent:nul for a buffer");
 					   }});
+
 		out.fact(
 		    nullable_fact,
 		    {.depends_on = {extent_fact},
@@ -267,12 +290,14 @@ const contracts::SchemaBuilder<PointerSite> &binding() {
 				    const FactSet &resolved) { return is_pointer(s) && is_one(resolved); },
 		     .missing =
 			 [](const PointerSite &) { return missing("nullable", "nullable:true or nullable:false"); }});
+
 		out.fact(
 		    writable_fact,
 		    {.asked = [](const PointerSite &s) { return !s.pointee_const; },
 		     .required = [](const PointerSite &s, const FactSet &) { return !s.pointee_const; },
 		     .missing =
 			 [](const PointerSite &) { return missing("writable", "writable:true or writable:false"); }});
+
 		out.fact(lifetime_fact,
 			 {.expected = "call, object or program",
 			  .asked = [](const PointerSite &s) { return s.input; },
@@ -281,6 +306,7 @@ const contracts::SchemaBuilder<PointerSite> &binding() {
 			      [](const PointerSite &) {
 				      return missing("lifetime", "lifetime:call, lifetime:object or lifetime:program");
 			      }});
+
 		out.fact(alias_fact, {.expected = "unique or identity",
 				      .asked = [](const PointerSite &s) { return !s.pointee_const && s.nested; },
 				      .required =
@@ -293,11 +319,12 @@ const contracts::SchemaBuilder<PointerSite> &binding() {
 								 "alias:unique if no two elements share a pointee, "
 								 "alias:identity if they may");
 					  }});
-		out.fact(parent_fact, {.rules_may_set = false, .free_text = true, .parse = parse_parent});
 
+		out.fact(parent_fact, {.rules_may_set = false, .free_text = true, .parse = parse_parent});
 		add_constraints(out);
 		return out;
 	}();
+
 	return builder;
 }
 
@@ -433,7 +460,6 @@ parse_pointer_entries(const std::vector<std::string> &entries) {
 
 contracts::Site pointer_engine_site(const PointerSite &site) {
 	contracts::Site out = binding().site(site, site.where, site.scope);
-
 	if (site.reference) {
 		contracts::put(out.inherent, extent_fact, std::string(extent_one));
 	}
@@ -485,7 +511,6 @@ Indirection lower_pointer(const PointerSite &site, const contracts::Resolution &
 	}
 
 	why.push_back(out.writable ? "pointee writable" : "pointee read-only");
-
 	if (site.reference) {
 		out.extent = ExtentKind::One;
 		why.push_back("a reference refers to one value");
@@ -502,7 +527,6 @@ Indirection lower_pointer(const PointerSite &site, const contracts::Resolution &
 
 	out.nullable = contracts::get(facts, nullable_fact).value_or(false);
 	why.push_back(out.nullable ? "may be null" : "never null");
-
 	if (!site.input) {
 		out.lifetime = Lifetime::Call;
 		why.push_back("provider storage is copied when read");
@@ -538,6 +562,7 @@ std::expected<Indirection, std::string> assemble_pointer(const PointerSite &site
 	static contracts::Engine engine = *contracts::Engine::make(pointer_schema());
 	auto resolved = engine.resolve(pointer_engine_site(site), {{"annotation", to_fact_set(inline_facts)},
 								   {"config contract", to_fact_set(facts)}});
+
 	if (!resolved) {
 		return std::unexpected(resolved.error());
 	}

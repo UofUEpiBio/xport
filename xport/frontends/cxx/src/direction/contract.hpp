@@ -64,6 +64,7 @@ public:
 		Dir direction = Dir::In;
 		std::string stated_by; // "config fact" or "rule NAME" when a source chose it
 	};
+
 	std::expected<Decision, std::string> resolve(const DirectionSite &site, const contracts::FactSet &stated);
 	std::vector<std::string> unused() const;
 

@@ -193,7 +193,6 @@ static inline uint32_t xp_array_layout_flags(const xp_array *array) {
 
 		if (dense) {
 			flags |= XP_ARRAY_CONTIGUOUS;
-
 			if (fortran) {
 				flags |= XP_ARRAY_FORTRAN;
 			}

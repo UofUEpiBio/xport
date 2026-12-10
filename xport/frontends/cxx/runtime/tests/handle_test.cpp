@@ -113,6 +113,7 @@ int main() {
 		struct Box {
 			std::string text;
 		};
+
 		auto box = std::make_unique<Box>(Box{"hello"});
 		const xp_str view = xport::to_str(box->text);
 		xp_release release = xport::release_of(std::move(box));

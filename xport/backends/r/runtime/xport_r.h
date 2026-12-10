@@ -46,7 +46,6 @@ XP_R_UNUSED static const char *xp_r_kind_name(xp_status status) {
 
 XP_R_UNUSED static SEXP xp_r_condition(const char *kind, const char *message, const char *type_name) {
 	char class_name[64];
-
 	snprintf(class_name, sizeof class_name, "xport_error_%s", kind); /* TODO(liv): realloc */
 	SEXP cond = PROTECT(Rf_allocVector(VECSXP, 3));
 	SEXP names = PROTECT(Rf_allocVector(STRSXP, 3));
@@ -64,7 +63,6 @@ XP_R_UNUSED static SEXP xp_r_condition(const char *kind, const char *message, co
 	SET_STRING_ELT(classes, 3, Rf_mkChar("condition"));
 	Rf_setAttrib(cond, R_ClassSymbol, classes);
 	UNPROTECT(3);
-
 	return cond;
 }
 
@@ -84,7 +82,6 @@ typedef struct xp_r_shim_error {
 XP_R_UNUSED static SEXP xp_r_copy_shim_error(void *data) {
 	xp_r_shim_error *failure = (xp_r_shim_error *)data;
 	xp_error *err = failure->error;
-
 	return xp_r_condition(err != NULL ? xp_r_kind_name(err->kind) : xp_r_kind_name(failure->status),
 			      err != NULL && err->message != NULL ? err->message : "the provider reported an error",
 			      err != NULL && err->type_name != NULL ? err->type_name : "");
@@ -126,7 +123,6 @@ XP_R_UNUSED static void xp_r_drain_callbacks(void) {
 	xp_r_callback_state *state = xp_r_callback_pending;
 	xp_r_callback_pending = NULL;
 	pthread_mutex_unlock(&xp_r_callback_lock);
-
 	while (state != NULL) {
 		xp_r_callback_state *next = state->next;
 		R_ReleaseObject(state->function);
@@ -184,7 +180,6 @@ XP_R_UNUSED static SEXP xp_r_prepare_callback_argument(SEXP function, const char
 	*state = (xp_r_callback_state){function, pthread_self(), 1, NULL};
 	R_SetExternalPtrAddr(holder, state);
 	UNPROTECT(1);
-
 	return holder;
 }
 
@@ -279,7 +274,6 @@ XP_R_UNUSED static xp_status xp_r_call_callback(void *data, const void *const *a
 XP_R_UNUSED static xp_status xp_r_receive_callback_result(void *context, const void *value, xp_error **error,
 							  SEXP (*body)(void *)) {
 	xp_r_callback_call call = {.value = value, .context = context, .error = error, .body = body};
-
 	return xp_r_run_callback_body(&call);
 }
 
@@ -329,7 +323,6 @@ XP_R_UNUSED static void *xp_r_collection_buffer(void *data, size_t size) {
 	xp_r_collection *buffer = (xp_r_collection *)R_alloc(1, sizeof(*buffer));
 	buffer->data = data;
 	buffer->size = size;
-
 	return buffer;
 }
 
@@ -459,7 +452,6 @@ XP_R_UNUSED static SEXP xp_r_prepare_snapshot(SEXP parent) {
 
 	R_SetExternalPtrAddr(handle, snapshot);
 	UNPROTECT(1);
-
 	return handle;
 }
 
@@ -471,14 +463,12 @@ static R_xlen_t xp_r_snapshot_length(SEXP x) { return (R_xlen_t)xp_r_real_snapsh
 
 static double xp_r_snapshot_elt(SEXP x, R_xlen_t i) {
 	double out;
-
 	SEXP materialized = R_altrep_data2(x);
 	if (materialized != R_NilValue) {
 		return REAL_ELT(materialized, i);
 	}
 
 	xp_r_array_get(xp_r_real_snapshot_of(x)->array, (size_t)i, &out, sizeof(out), "collection view");
-
 	return out;
 }
 
@@ -490,7 +480,6 @@ static const void *xp_r_snapshot_dataptr_or_null(SEXP x) {
 
 	const xp_array array = xp_r_real_snapshot_of(x)->array;
 	const void *data = xp_array_dense_data(&array, sizeof(double));
-
 	return (uintptr_t)data % sizeof(double) == 0 ? data : NULL;
 }
 
@@ -526,7 +515,6 @@ static SEXP xp_r_snapshot_duplicate(SEXP x, Rboolean deep) {
 	SEXP copy = PROTECT(Rf_duplicate(xp_r_snapshot_materialize(x)));
 	DUPLICATE_ATTRIB(copy, x);
 	UNPROTECT(1);
-
 	return copy;
 }
 
@@ -537,7 +525,6 @@ XP_R_UNUSED static R_altrep_class_t xp_r_register_snapshot(const char *library, 
 	R_set_altreal_Elt_method(cls, xp_r_snapshot_elt);
 	R_set_altvec_Dataptr_method(cls, xp_r_snapshot_dataptr);
 	R_set_altvec_Dataptr_or_null_method(cls, xp_r_snapshot_dataptr_or_null);
-
 	return cls;
 }
 
@@ -547,7 +534,6 @@ XP_R_UNUSED static SEXP xp_r_new_snapshot(R_altrep_class_t cls, SEXP handle, xp_
 	snapshot->array = array;
 	snapshot->release = release;
 	xp_r_result_length(xp_r_array_size(array, XP_F64, fn), fn);
-
 	return R_new_altrep(cls, handle, R_NilValue);
 }
 
@@ -559,7 +545,6 @@ XP_R_UNUSED static size_t xp_r_accessor_size(xp_accessor accessor, const char *f
 	size_t size = 0;
 	xp_error *err = NULL;
 	const xp_status status = accessor.size(accessor.ctx, &size, &err);
-
 	if (status != XP_OK) {
 		xp_r_raise_shim_error(status, err);
 	}
@@ -609,7 +594,6 @@ XP_R_UNUSED static SEXP xp_r_matrix_rows(SEXP x, const char *fn, const char *arg
 	SEXP dim = Rf_getAttrib(x, R_DimSymbol);
 	const int rows = INTEGER(dim)[0], cols = INTEGER(dim)[1];
 	SEXP result = PROTECT(Rf_allocVector(VECSXP, rows));
-
 	for (int i = 0; i < rows; ++i) {
 		SEXP row = PROTECT(Rf_allocVector(kind, cols));
 		for (int j = 0; j < cols; ++j) {
@@ -731,7 +715,6 @@ XP_R_UNUSED static xp_str xp_r_arg_str(SEXP x, const char *fn, const char *arg) 
 	char *bytes = (char *)R_alloc(len + 1, 1);
 	memcpy(bytes, text, len + 1);
 	UNPROTECT(1);
-
 	xp_str out = {bytes, len};
 	return out;
 }
@@ -796,7 +779,6 @@ XP_R_UNUSED static SEXP xp_r_field(SEXP x, const char *name, const char *fn, con
 	char what[192];
 	snprintf(what, sizeof what, "must have a field named '%s'", name);
 	xp_r_argument_error(fn, arg, what);
-
 	return R_NilValue; /* not reached */
 }
 
@@ -852,7 +834,6 @@ XP_R_UNUSED static SEXP xp_r_ret_enum(int64_t v, const xp_r_enumerator *table, s
 			    PROTECT(v > INT_MIN && v <= INT_MAX ? Rf_ScalarInteger((int)v) : Rf_ScalarReal((double)v));
 			Rf_setAttrib(out, Rf_install("value"), value);
 			UNPROTECT(2);
-
 			return out;
 		}
 	}
@@ -912,7 +893,6 @@ XP_R_UNUSED static SEXP xp_r_retain_callback_handle_with_parent(xp_callback_hand
 
 	R_SetExternalPtrAddr(out, handle.ptr);
 	UNPROTECT(1);
-
 	return out;
 }
 

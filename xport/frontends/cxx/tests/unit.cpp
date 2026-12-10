@@ -266,6 +266,7 @@ static void inference_table() {
 	    {"int&, parameter", Kind::Scalar, Form::LRef, false, Own::Borrowed, true, false, Dir::InOut},
 	    {"string, result", Kind::String, Form::Value, true, Own::Owned, false, false, Dir::In},
 	};
+
 	for (const Row &row : rows) {
 		Model m;
 		ClassDecl c;
@@ -399,6 +400,7 @@ static void config_checks() {
 							      {"/p"},
 							      {"detail"},
 							      config::ExceptionNames::PreferRtti});
+
 	auto cbor = b.finish_cbor(root);
 	check(cbor.has_value(), "config builds");
 	if (!cbor) {
@@ -420,6 +422,7 @@ static void config_checks() {
 					   {"/p"},
 					   {},
 					   config::ExceptionNames::Hardcoded});
+
 	auto commands = options_from_config(c.finish_cbor(croot).value_or(""));
 	check(commands && !commands->header_mode && commands->input == "/b/cc.json" &&
 		  commands->exception_names == ExceptionNames::Hardcoded,
@@ -541,7 +544,6 @@ static void pointer_checks() {
 	check(entries && entries->size() == 2 && (*entries)[0].path == "elem" && (*entries)[1].path.empty(),
 	      "configured entries split into declaration, parameter and path");
 	check(!parse_pointer_entries({"lib::f=extent:one"}).has_value(), "an entry needs a parameter");
-
 	PointerSite site;
 	site.declaration = "lib::f";
 	site.where = "parameter 'xs'";
@@ -562,7 +564,6 @@ static void pointer_checks() {
 	resolved = assemble_pointer(site, *parse_pointer_facts("extent:one,nullable:true,lifetime:call"), {});
 	check(resolved && resolved->decided_by == RepresentationSource::Config,
 	      "a configured fact is attributed to the config");
-
 	PointerSite reference = site;
 	reference.reference = true;
 	check(mentions(refusal(reference, ""), "missing pointer fact 'lifetime'"),
@@ -573,7 +574,6 @@ static void pointer_checks() {
 	      "the type establishes one non-null value and the contract supplies the lifetime");
 	check(mentions(refusal(reference, "nullable:true"), "cannot be nullable"),
 	      "a reference cannot be made nullable");
-
 	PointerSite writable = site;
 	writable.pointee_const = false;
 	check(refusal(writable, "extent:one,lifetime:call").empty(),
@@ -591,7 +591,6 @@ static void pointer_checks() {
 	      "object storage needs an object to hold it");
 	site.has_object = true;
 	check(refusal(site, "extent:one,lifetime:object").empty(), "and has it with a receiver");
-
 	PointerSite nested = writable;
 	nested.nested = true;
 	nested.top_level_parameter = false;
@@ -602,7 +601,6 @@ static void pointer_checks() {
 	      "alias:identity is refused until the shim can honor it");
 	nested.pointee_const = true;
 	check(refusal(nested, "extent:one,lifetime:call").empty(), "read-only pointers cannot alias observably");
-
 	PointerSite buffer = site;
 	check(mentions(refusal(buffer, "extent:param:missing,lifetime:call"), "must name another parameter"),
 	      "an extent parameter must exist");
@@ -614,7 +612,6 @@ static void pointer_checks() {
 	buffer.top_level_parameter = false;
 	check(mentions(refusal(buffer, "extent:param:n,lifetime:call"), "whole parameter"),
 	      "a parameter extent only applies to a whole parameter");
-
 	PointerSite output = site;
 	output.input = false;
 	check(refusal(output, "extent:one").empty(), "a read pointer needs no lifetime: it is copied");
@@ -633,6 +630,7 @@ static contracts::Schema toy_schema() {
 			 {"site.kind",
 			  contracts::ValueType::Choice,
 			  {{"a", contracts::Value{std::string("a")}}, {"b", contracts::Value{std::string("b")}}}}};
+
 	contracts::FactDef size;
 	size.name = "size";
 	size.tags = {"small", "large"};
@@ -654,8 +652,10 @@ static contracts::Schema toy_schema() {
 						  std::get<bool>(flag->second)) {
 						      return "a large value cannot be flagged";
 					      }
+
 					      return std::nullopt;
 				      }});
+
 	return schema;
 }
 
@@ -678,6 +678,7 @@ static void engine_checks() {
 					 "p/large: site.big => size:large", "p/small: not site.big => size:small"})
 			    .has_value(),
 	      "rules that read a resolved fact load");
+
 	auto small = engine->resolve(toy_site(false), {});
 	check(small && small->facts.at("flag") == Value{true} && small->origins.at("flag").source == "p/flag" &&
 		  small->origins.at("flag").kind == contracts::Origin::Kind::ProfileRule,
@@ -695,6 +696,7 @@ static void engine_checks() {
 	auto overridden = engine->resolve(
 	    toy_site(false), {{"annotation", {{"size", Value{std::string("large")}}}},
 			      {"config", {{"size", Value{std::string("small")}}, {"flag", Value{false}}}}});
+
 	check(overridden && overridden->facts.at("size") == Value{std::string("large")} &&
 		  overridden->origins.at("size").source == "annotation" &&
 		  overridden->origins.at("flag").source == "config",
@@ -706,7 +708,6 @@ static void engine_checks() {
 		  observed->reasons.size() == 2,
 	      "evidence answers before any rule");
 	check(engine->unused_rules().empty(), "profile rules are never reported as unused");
-
 	auto tiers = contracts::Engine::make(toy_schema());
 	check(tiers &&
 		  tiers
@@ -715,6 +716,7 @@ static void engine_checks() {
 							     "mine/idle: not site.big => flag:true"})
 		      .has_value(),
 	      "project rules load");
+
 	auto picked = tiers->resolve(toy_site(true), {});
 	check(picked && picked->facts.at("size") == Value{std::string("large")} &&
 		  picked->facts.at("flag") == Value{false} && picked->project_rule,
@@ -728,7 +730,6 @@ static void engine_checks() {
 		  tie->resolve(toy_site(true), {}).error().find("equally specific and disagree about size") !=
 		      std::string::npos,
 	      "equally specific rules that disagree are an error");
-
 	auto strict_schema = contracts::Engine::make(toy_schema());
 	check(strict_schema->add_rules(contracts::Tier::Project, {"r: site.kind == 'c' => size:large"})
 		      .error()
@@ -765,6 +766,7 @@ static void callback_checks() {
 	auto resolver =
 	    CallbackContractResolver::make({"lib::f#cb=invocation:any_thread", "lib::g#cb=invocation:calling_thread",
 					    "lib::nowhere#cb=invocation:any_thread"});
+
 	check(resolver.has_value(), "callback contracts load");
 	CallbackSite site;
 	site.declaration = "lib::f";
@@ -841,6 +843,7 @@ static void ownership_checks() {
 	auto ruled = OwnershipResolver::make({{},
 					      {"mine/static: resolved.ownership == 'borrowed' and "
 					       "not result.handle => parent:static"}});
+
 	check(ruled && ruled->resolve(site, {}) && ruled->resolve(site, {})->parent == ParentKind::Static,
 	      "a project rule can set the parent from the resolved ownership");
 	check(!OwnershipResolver::make({{}, {"loop: resolved.parent == 'self' => parent:static"}}).has_value(),
@@ -889,7 +892,6 @@ static void parameter_contract_checks() {
 	auto by_rule = ruled->resolve(site, {});
 	check(by_rule && by_rule->direction == Dir::In && by_rule->stated_by == "rule mine/ns",
 	      "a project rule beats the conventions and is named");
-
 	auto bare = DirectionResolver::make({}, {}, RuleProfile::None);
 	site.kind = DirectionKind::Value;
 	site.writable = true;
@@ -908,7 +910,6 @@ static void parameter_contract_checks() {
 	      "with no profile a class pointer needs a stated nullability");
 	pointer_arg.form = Form::LRef;
 	check(bare_consume->resolve(pointer_arg, {}).has_value(), "but a reference needs nothing: the type settles it");
-
 	ConsumeSite arg;
 	arg.declaration = "lib::g";
 	arg.parameter = "t";
@@ -934,7 +935,6 @@ static void parameter_contract_checks() {
 	check(mentions(consume->resolve(arg, {std::nullopt, std::nullopt, true}).error_or(""),
 		       "const-ness settles mutability"),
 	      "const-ness settles mutability");
-
 	ExceptionSite fn;
 	fn.declaration = "lib::h";
 	auto exceptions = ExceptionResolver::make({"lib::h#function=reporting:status"}, {});
@@ -983,7 +983,6 @@ static void rules_checks() {
 	      "a boolean is not compared");
 	check(!PointerContractResolver::make({{}, {"r: param.const => "}, RuleProfile::Modern}).has_value(),
 	      "a rule must state a fact");
-
 	auto modern = PointerContractResolver::make({});
 	check(modern.has_value(), "the modern profile loads");
 	PointerSite free_function = site_of("t::f");
@@ -1026,11 +1025,9 @@ static void rules_checks() {
 	nested.top_level_parameter = false;
 	check(why_not(*modern, nested).find("missing pointer fact 'alias'") != std::string::npos,
 	      "aliasing is never conventional");
-
 	auto none = PointerContractResolver::make({{}, {}, RuleProfile::None});
 	check(why_not(*none, site_of("t::f")).find("missing pointer fact 'extent'") != std::string::npos,
 	      "with no profile nothing is assumed");
-
 	PointerSite plain_reference = site_of("t::reference");
 	plain_reference.reference = true;
 	auto deleted = PointerContractResolver::make({{}, {"-modern/reference-call-scoped"}, RuleProfile::Modern});
@@ -1053,7 +1050,6 @@ static void rules_checks() {
 	      "deleting an unknown rule is an error");
 	check(!PointerContractResolver::make({{}, {"-modern/reference-call-scoped"}, RuleProfile::None}),
 	      "there is nothing to delete under the none profile");
-
 	PointerSite reference_site = site_of("t::reference");
 	reference_site.reference = true;
 	auto raw_reference = modern->resolve_pointer(reference_site, {});
@@ -1073,12 +1069,12 @@ static void rules_checks() {
 	auto single = dependent->resolve_pointer(site_of("t::single"), {});
 	check(single && !single->nullable && mentions(single->why, "mine/non-null"),
 	      "a project rule can use the resolved extent and override the nullability default");
-
 	auto project = PointerContractResolver::make({{},
 						      {"mine/buffers: param.form == 'pointer' => extent:3",
 						       "mine/exact: declaration == 't::f' and param.form == "
 						       "'pointer' => extent:one"},
 						      RuleProfile::Modern});
+
 	check(project.has_value(), "project rules load");
 	auto exact = project->resolve_pointer(site_of("t::f"), {});
 	check(exact && exact->extent == ExtentKind::One && exact->decided_by == RepresentationSource::Config,
@@ -1105,12 +1101,10 @@ static void rules_checks() {
 	      "inline beats config beats rules");
 	check(precedence->unused().size() == 1,
 	      "a rule shadowed by a stronger source is reported as answering nothing");
-
 	auto unused = PointerContractResolver::make(
 	    {{"t::nowhere#p=extent:one"}, {"idle: param.form == 'reference' => nullable:true"}, RuleProfile::None});
 	check(unused && unused->unused().size() == 2,
 	      "a contract and a project rule that matched nothing are reported");
-
 	PointerSite handle = site_of("t::C::C");
 	handle.pointee = PointeeClass::Class;
 	handle.function = FunctionClass::Ctor;
@@ -1147,7 +1141,6 @@ static void rules_checks() {
 	handle.evidence.stored_by_address = true;
 	reference = modern->resolve_handle(handle, {});
 	check(reference && reference->lifetime == Lifetime::Object, "a reference bound to a reference member is kept");
-
 	Model m;
 	const int pointee = m.add_type(Kind::Scalar, "float", Dtype::F32);
 	const int pointer = m.add_type(Kind::Pointer, "const float *", Dtype::I32, {pointee});
@@ -1174,6 +1167,7 @@ static void directive_checks() {
 		std::string effective;
 		Source by;
 	};
+
 	const Test cases[] = {
 	    {"local", "", "", "", "", "local", Source::Inline},
 	    {"local", "demo::*", "broad", "", "", "local", Source::Inline},
@@ -1184,6 +1178,7 @@ static void directive_checks() {
 	    {"", "demo::?un", "one", "demo::r?n", "one", "one", Source::Config},
 	    {"", "demo::?un", "one", "elsewhere::*", "unused", "one", Source::Config},
 	};
+
 	for (const Test &test : cases) {
 		std::vector<Directive> inlines;
 		std::vector<DirectiveRule> rules;

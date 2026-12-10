@@ -47,8 +47,10 @@ const contracts::SchemaBuilder<DirectionSite> &binding() {
 						      " needs a parameter the callee can write, but "
 						      "this one is read-only";
 				       }
+
 				       return std::nullopt;
 			       });
+
 		out.constraint("out-needs-an-output-slot",
 			       [](const DirectionSite &site, const FactSet &facts,
 				  const contracts::Origins &) -> std::optional<std::string> {
@@ -57,8 +59,10 @@ const contracts::SchemaBuilder<DirectionSite> &binding() {
 						      "or pointer that the call can fill; this "
 						      "parameter is also read by the callee";
 				       }
+
 				       return std::nullopt;
 			       });
+
 		out.constraint("in-cannot-hide-a-collections-updates",
 			       [](const DirectionSite &site, const FactSet &facts,
 				  const contracts::Origins &) -> std::optional<std::string> {
@@ -69,10 +73,13 @@ const contracts::SchemaBuilder<DirectionSite> &binding() {
 						      "changes to this collection come back as updated "
 						      "values";
 				       }
+
 				       return std::nullopt;
 			       });
+
 		return out;
 	}();
+
 	return builder;
 }
 
@@ -82,6 +89,7 @@ const std::vector<std::string> &conventions() {
 	    "=> direction:out",
 	    "modern/writable-is-inout: param.writable => direction:inout",
 	};
+
 	return rules;
 }
 
@@ -94,7 +102,6 @@ const contracts::Schema &direction_schema() {
 
 contracts::Site direction_engine_site(const DirectionSite &site) {
 	contracts::Site out = binding().site(site, site.where, site.scope);
-
 	if (!site.writable || site.kind == DirectionKind::Callable) {
 		contracts::put(out.inherent, direction, Dir::In);
 	} else if (site.kind == DirectionKind::Collection) {

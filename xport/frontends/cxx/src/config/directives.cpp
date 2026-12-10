@@ -139,6 +139,7 @@ std::expected<void, std::string> validate_directive(const Directive &d) {
 	auto one_of = [&](std::initializer_list<std::string_view> values) {
 		return std::ranges::contains(values, d.value);
 	};
+
 	const bool declaration = d.key == DirectiveKey::Ignore || d.key == DirectiveKey::Rename ||
 				 d.key == DirectiveKey::Error || d.key == DirectiveKey::Representation;
 	if (!d.target.empty() && (declaration || !identifier(d.target))) {
@@ -210,6 +211,7 @@ std::expected<Directive, std::string> parse_directive(std::string_view text) {
 	Directive result{static_cast<DirectiveKey>(key - names.begin()),
 			 dot == path.npos ? "" : std::string(path.substr(dot + 1)),
 			 std::string(trim(text.substr(equals + 1)))};
+
 	if (result.key == DirectiveKey::OneOf) {
 		auto items = one_of_items(result.value);
 		if (!items) {
@@ -236,6 +238,7 @@ std::expected<Directives, std::string> resolve_directives(std::string_view name,
 		EffectiveDirective directive;
 		std::string conflict;
 	};
+
 	std::map<DirectiveSite, Candidate> candidates;
 	auto add = [&](const Directive &d, Rank rank, RepresentationSource by, const std::string &source) {
 		std::string target = d.target;
@@ -261,6 +264,7 @@ std::expected<Directives, std::string> resolve_directives(std::string_view name,
 					   current.directive.source + " and " + source + ")";
 		}
 	};
+
 	for (const auto &d : inlines) {
 		add(d, {true, name.size(), false}, RepresentationSource::Inline, "inline");
 	}
@@ -573,6 +577,7 @@ std::expected<void, std::string> apply_directives(Extraction &model, Function &f
 			return std::unexpected(std::string(directive_name(key)) + (target.empty() ? "" : "." + target) +
 					       "=" + value + ": " + reason);
 		};
+
 		switch (key) {
 		case DirectiveKey::Ignore:
 			continue;

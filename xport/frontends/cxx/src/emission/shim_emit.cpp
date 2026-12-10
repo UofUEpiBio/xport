@@ -104,6 +104,7 @@ std::string signature_comment(const Plan &plan, const Function &f) {
 	}
 
 	(void)plan;
+
 	return out + ")" + (f.const_method ? " const" : "");
 }
 
@@ -221,6 +222,7 @@ public:
 
 					std::unreachable();
 				}(*native.callback_handle);
+
 				o << "\tstatic " << native.cxx << " decode_result(const " << abi
 				  << " &in, xport::ResultStorage &, xport::ResultStorage "
 				     "&) {\n\t\treturn xport::"
@@ -814,6 +816,7 @@ class FunctionBody {
 			}
 			}
 		};
+
 		line("#ifdef XPORT_CHECKED_SHIM");
 		for (const Constraint &c : use.constraints) {
 			std::string test;

@@ -47,6 +47,7 @@ template <> struct Vocabulary<FunctionClass> {
 	    {FunctionClass::Method, "method"}, {FunctionClass::Getter, "getter"},
 	};
 };
+
 template <> struct Vocabulary<PointeeClass> {
 	static constexpr PointeeClass last = PointeeClass::Class;
 	static constexpr Named<PointeeClass> names[] = {
@@ -54,11 +55,13 @@ template <> struct Vocabulary<PointeeClass> {
 	    {PointeeClass::Collection, "collection"}, {PointeeClass::Class, "class"},
 	};
 };
+
 template <> struct Vocabulary<PointerForm> {
 	static constexpr PointerForm last = PointerForm::Reference;
 	static constexpr Named<PointerForm> names[] = {{PointerForm::Pointer, "pointer"},
 						       {PointerForm::Reference, "reference"}};
 };
+
 template <> struct Vocabulary<Flow> {
 	static constexpr Flow last = Flow::Out;
 	static constexpr Named<Flow> names[] = {{Flow::In, "in"}, {Flow::Out, "out"}};

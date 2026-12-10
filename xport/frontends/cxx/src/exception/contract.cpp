@@ -16,6 +16,7 @@ const contracts::SchemaBuilder<ExceptionSite> &binding() {
 		    .fact(exception_facts::reporting, {.expected = "exceptions or status"});
 		return out;
 	}();
+
 	return builder;
 }
 
@@ -23,6 +24,7 @@ const std::vector<std::string> &conventions() {
 	static const std::vector<std::string> rules = {
 	    "modern/translate-exceptions: not evidence.noexcept => reporting:exceptions",
 	};
+
 	return rules;
 }
 

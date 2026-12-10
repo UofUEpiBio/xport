@@ -221,6 +221,7 @@ public:
 		     [check = std::move(check)](const Site &site, const FactSet &facts, const Origins &origins) {
 			     return check(client_of(site), facts, origins);
 		     }});
+
 		return *this;
 	}
 

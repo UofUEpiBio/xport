@@ -177,6 +177,7 @@ public:
 		std::string rules_key;		// the setting the rules came from, for diagnostics
 		RuleProfile profile = RuleProfile::Modern;
 	};
+
 	static std::expected<Client, std::string> make(Schema schema, const Settings &settings,
 						       const std::vector<std::string> &conventions);
 	Client(Client &&) noexcept;

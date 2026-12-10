@@ -55,12 +55,10 @@ static void object_storage_outlives_the_object_that_reads_it() {
 static void receiver_must_own_to_retain() {
 	int local = 1;
 	xp_handle borrowed = xport::new_borrowed(&local, &keeper_type);
-
 	auto pin = xport::pin<int>(borrowed, &keeper_type);
 	check(pin.retained == nullptr, "a borrowed receiver cannot hold retained storage");
 	xport::release_handle<int>(borrowed, &keeper_type);
 	xp_handle owned = xport::new_owned(std::make_unique<int>(2), &keeper_type);
-
 	auto pinned = xport::pin<int>(owned, &keeper_type);
 	check(pinned.retained != nullptr, "an owning receiver can");
 	xport::release_handle<int>(owned, &keeper_type);
@@ -133,7 +131,6 @@ static void a_pinned_argument_outlives_its_handle() {
 	tokens.push_back(argument.keep_alive());
 	xp_handle watcher = xport::new_owned(xport::construct<Watcher>(argument.ptr), &watcher_type);
 	xport::retain_pins_in<Watcher>(watcher, std::move(tokens));
-
 	xport::release_handle<Thing>(thing, &thing_type);
 	check(Thing::alive == 1, "a pinned argument is not destroyed when the "
 				 "consumer releases its handle");
@@ -149,7 +146,6 @@ static void the_other_order_and_unpinned_handles_are_ordinary() {
 	auto argument = xport::pin<Thing>(thing, &thing_type);
 	std::vector<xport::PinToken> tokens;
 	tokens.push_back(argument.keep_alive());
-
 	xp_handle watcher = xport::new_owned(xport::construct<Watcher>(argument.ptr), &watcher_type);
 	xport::retain_pins_in<Watcher>(watcher, std::move(tokens));
 	xport::release_handle<Watcher>(watcher, &watcher_type);
@@ -168,6 +164,7 @@ static void borrowed_and_null_handles() {
 				 xport::pin<Thing>(h, &thing_type).keep_alive();
 			 }),
 	      "a borrowed handle of unknown origin cannot be kept by another object");
+
 	xport::release_handle<Thing>(borrowed, &thing_type);
 	check(!xport::Pin<Thing>{}.keep_alive(), "a null handle keeps nothing alive");
 }
@@ -221,7 +218,6 @@ static void pins_that_form_a_cycle_are_collected() {
 	check(Peer::alive == 3, "a cycle something outside still keeps is not collected");
 	release(c);
 	check(Peer::alive == 0, "and goes when that is released");
-
 	xp_handle ring[5];
 	for (auto &h : ring) {
 		h = peer();
@@ -247,11 +243,9 @@ static void an_object_that_keeps_things_is_not_handed_to_the_provider() {
 	      "an object that keeps another alive cannot be handed to the provider");
 	xport::ResultStorage storage;
 	xp_handle c = peer();
-
 	xport::retain_in<Peer>(c, std::move(storage));
 	xport::ResultStorage held;
 	held.allocate<int>(1);
-
 	xport::retain_in<Peer>(c, std::move(held));
 	check(fails_with(XP_ERR_INVALID_ARGUMENT, [&] { (void)xport::take_unique<Peer>(c, &peer_type); }),
 	      "nor one that keeps storage");
@@ -270,7 +264,6 @@ static void a_borrowed_handle_is_kept_through_its_owner() {
 	xp_handle parent = xport::new_owned(std::make_unique<Parent>(), &parent_type);
 	auto me = xport::pin<Parent>(parent, &parent_type, true,
 				     true); // the child is borrowed from this
-
 	xp_handle child = xport::new_borrowed(&me.ptr->child, &peer_type, me.source, true);
 	xp_handle watcher = peer();
 	keep(watcher, child);
@@ -279,12 +272,10 @@ static void a_borrowed_handle_is_kept_through_its_owner() {
 	check(Peer::alive == 2, "the owner of a kept borrowed object outlives its handle");
 	release(watcher);
 	check(Peer::alive == 0, "and goes with the receiver");
-
 	xp_handle owner = xport::new_owned(std::make_unique<Parent>(), &parent_type);
 	auto owner_pin = xport::pin<Parent>(owner, &parent_type, true, true);
 	xp_handle borrowed_child = xport::new_borrowed(&owner_pin.ptr->child, &peer_type, owner_pin.source, true);
 	auto receiver = xport::pin<Peer>(borrowed_child, &peer_type);
-
 	check(receiver.retained != nullptr && receiver.pinned != nullptr,
 	      "a borrowed receiver can retain, in its owner");
 	xport::release_handle<Peer>(borrowed_child, &peer_type);

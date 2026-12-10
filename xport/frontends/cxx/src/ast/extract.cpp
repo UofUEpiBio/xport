@@ -80,7 +80,6 @@ std::vector<std::string> annotation_texts(const Decl *decl, const ASTContext &co
 	// the same line!
 	const auto end =
 	    Lexer::getLocForEndOfToken(sm.getExpansionLoc(decl->getEndLoc()), 0, sm, context.getLangOpts());
-
 	if (end.isValid()) {
 		const auto [file, offset] = sm.getDecomposedLoc(end);
 		auto suffix = sm.getBufferData(file).substr(offset).split('\n').first.ltrim(" \t");
@@ -255,10 +254,8 @@ std::expected<Lowered, std::string> lower_scalar(QualType type, const ASTContext
 		return std::unexpected("'" + type.getAsString(policy) +
 				       "' is a character type, which is text and not a "
 				       "number (use int8_t or uint8_t)");
-
 	case BuiltinType::Bool:
 		return Lowered{Dtype::Bool, spelling};
-
 	default:
 		break;
 	}
@@ -562,7 +559,6 @@ Evidence evidence_of(ASTContext &context, const FunctionDecl *fd, unsigned index
 	const ParmVarDecl *param = definition->getParamDecl(index);
 	ParameterUses uses(context, param);
 	uses.TraverseStmt(definition->getBody());
-
 	if (const auto *ctor = dyn_cast<CXXConstructorDecl>(definition)) {
 		for (const CXXCtorInitializer *init : ctor->inits()) {
 			if (!init->isWritten()) {
@@ -581,6 +577,7 @@ Evidence evidence_of(ASTContext &context, const FunctionDecl *fd, unsigned index
 							return true;
 						}
 					} finder;
+
 					finder.p = param;
 					finder.TraverseStmt(init->getInit());
 					return finder.found;
@@ -600,7 +597,6 @@ Evidence evidence_of(ASTContext &context, const FunctionDecl *fd, unsigned index
 	out.stored_by_address = uses.stored_by_address;
 	out.escapes = uses.escapes;
 	out.only_read = !uses.stored_into_member && !uses.escapes;
-
 	return out;
 }
 
@@ -900,7 +896,6 @@ class Lowering {
 		record.scope.assign(parts->begin(), parts->end() - 1);
 		record.cxx = cxx;
 		record.where = where;
-
 		for (const EnumConstantDecl *constant : definition->enumerators()) {
 			const llvm::APSInt &value = constant->getInitVal();
 			constexpr int64_t exact_limit = INT64_C(1) << 53;
@@ -923,7 +918,6 @@ class Lowering {
 		type.display = cxx.substr(2);
 		type.decl = static_cast<int>(out_.enums.size());
 		out_.enums.push_back(std::move(record));
-
 		return intern(std::move(type));
 	}
 
@@ -953,7 +947,6 @@ class Lowering {
 		record.where = where;
 		record.representation_source = source;
 		Suspended no_contracts(context_signature_);
-
 		for (const FieldDecl *field : rd->fields()) {
 			if (field->isBitField()) {
 				return std::unexpected("field " + field->getNameAsString() + " is a bit-field");
@@ -1011,7 +1004,6 @@ class Lowering {
 		out_.classes.push_back(std::move(record));
 		pending_.emplace_back(rd, class_index);
 		class_types_.push_back(intern(std::move(type)));
-
 		return class_types_.back();
 	}
 
@@ -1064,7 +1056,6 @@ public:
 		const CXXRecordDecl *source_decl =
 		    spec != nullptr ? spec->getSpecializedTemplate()->getTemplatedDecl() : rd;
 		const Location where = locate(source_decl);
-
 		if (auto why = refuse(source_decl, where)) {
 			return fail(*why);
 		}
@@ -1149,7 +1140,6 @@ public:
 
 		out_.classes[static_cast<size_t>(out_.types[static_cast<size_t>(*id)].decl)].exported_as =
 		    exported_name(*directives);
-
 		return id;
 	}
 
@@ -1314,13 +1304,11 @@ private:
 		site.nested = !c.path.empty();
 		site.top_level_parameter = c.path.empty() && c.self_index >= 0;
 		site.self_index = c.self_index;
-
 		if (c.self_index >= 0) {
 			const auto i = static_cast<size_t>(c.self_index);
 			site.next_is_integer = i < c.next_is_integer.size() && c.next_is_integer[i];
 			const bool inside_callable = std::ranges::any_of(
 			    c.path, [](const std::string &s) { return s == "result" || s.starts_with("arg"); });
-
 			if (i < c.evidence.size() && !inside_callable) {
 				site.evidence = c.evidence[i];
 			}
@@ -1416,7 +1404,6 @@ private:
 		type.contract_key = type.indirection.key();
 		type.cxx = std::string(site.pointee_const ? "const " : "") + item.cxx + " *";
 		type.display = written;
-
 		return intern(std::move(type));
 	}
 
@@ -1430,7 +1417,6 @@ private:
 		const bool span = container == "span";
 		std::string native_hash;
 		bool standard = true;
-
 		if (container == "map") {
 			standard = has_policy(elements[2], "std::less", elements[0]) &&
 				   has_policy(elements[3], "std::allocator", elements[0], elements[1]);
@@ -1471,7 +1457,6 @@ private:
 		type.display = display;
 		type.container = container;
 		type.const_element = span && elements[0].isConstQualified();
-
 		if (elements[0].isVolatileQualified() || (!span && elements[0].isConstQualified())) {
 			return std::unexpected("'" + display + "': unsupported element qualifiers");
 		}
@@ -1568,7 +1553,6 @@ private:
 		type.retained_pointees = item.retained_pointees;
 		type.contract_key += item.contract_key;
 		type.cxx = "std::" + container + "<";
-
 		if (map) {
 			type.cxx += out_.types[static_cast<size_t>(item.args[0])].cxx + ", " +
 				    out_.types[static_cast<size_t>(item.args[1])].cxx;
@@ -1639,11 +1623,9 @@ private:
 			const auto &context = context_signature_;
 			const std::string path = join(context.path, ".");
 			auto site = site_here(path);
-
 			site.pointee = PointeeClass::Class;
 			site.reference = !pointer;
 			site.pointee_const = target.isConstQualified();
-
 			PointerFacts facts;
 			if (auto it = context.inline_facts.find(context.parameter + "#" + path);
 			    it != context.inline_facts.end()) {
@@ -1792,6 +1774,7 @@ private:
 
 			return lower_value(target);
 		}();
+
 		if (!id) {
 			return std::unexpected(id.error());
 		}
@@ -2168,6 +2151,7 @@ public:
 			const auto parent = directives->find({DirectiveKey::Parent, ""});
 			return parent != directives->end() && parent->second.value == "self";
 		}();
+
 		const HandleVector handle_vector =
 		    borrow ? HandleVector::Borrowed
 		    : form == Form::Value || form == Form::ConstLRef || (!result && form == Form::LRef)
@@ -2304,6 +2288,7 @@ private:
 			auto directive = directives.find({DirectiveKey::Nullable, target});
 			return directive != directives.end() && directive->second.value == "true";
 		};
+
 		if (requests_nullable("") &&
 		    fd->getReturnType()->getNullability() == std::optional<NullabilityKind>(NullabilityKind::NonNull)) {
 			return std::unexpected("xport directive: nullable=true contradicts the "
@@ -2612,6 +2597,7 @@ private:
 				       !method->isDeleted() && method->getRefQualifier() != RQ_RValue &&
 				       method->getParamDecl(0)->getType().getNonReferenceType().isConstQualified();
 			});
+
 			if (!assignable) {
 				return;
 			}
@@ -2739,6 +2725,7 @@ private:
 			if (type) {
 				overrides.push_back({name, *type, method->isPureVirtual(), method->isConst(),
 						     method->getRefQualifier() == RQ_LValue});
+
 				implemented.insert(method->getCanonicalDecl());
 			}
 		}
@@ -2770,6 +2757,7 @@ private:
 
 			return out_.types[static_cast<size_t>(*type)].decl;
 		};
+
 		std::set<const CXXRecordDecl *> seen;
 		std::vector<const CXXRecordDecl *> pending;
 		std::vector<int> direct, upcasts;
@@ -2795,6 +2783,7 @@ private:
 				}
 			}
 		};
+
 		visit_bases(record);
 		for (size_t i = 0; i < pending.size(); i++) {
 			const auto *base = pending[i];
@@ -3284,6 +3273,7 @@ std::string find_sdk() {
 
 		pclose(pipe);
 	}
+
 	while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) {
 		out.pop_back();
 	}
@@ -3301,6 +3291,7 @@ static void export_record_names(Extraction &model) {
 		parts.push_back(record.name);
 		return join(parts, "::");
 	};
+
 	auto remember = [&](const auto &records) {
 		for (const auto &r : records) {
 			if (!r.exported_as.name.empty()) {
@@ -3308,6 +3299,7 @@ static void export_record_names(Extraction &model) {
 			}
 		}
 	};
+
 	remember(model.classes);
 	remember(model.structs);
 	auto export_scope = [&](std::vector<std::string> &scope) {
@@ -3323,6 +3315,7 @@ static void export_record_names(Extraction &model) {
 			}
 		}
 	};
+
 	for (Function &f : model.functions) {
 		auto native = f.scope;
 		auto original = f.qualified_name();
@@ -3342,6 +3335,7 @@ static void export_record_names(Extraction &model) {
 			}
 		}
 	};
+
 	apply_names(model.enums);
 	apply_names(model.structs);
 	apply_names(model.classes);
@@ -3393,7 +3387,6 @@ std::expected<Extraction, std::string> extract(const Options &options) {
 
 		database = std::make_unique<tooling::FixedCompilationDatabase>(".", flags);
 		sources = {options.input};
-
 		if (!options.instantiations.empty()) {
 			auto source = build_instantiation_source(options.input, options.instantiations);
 			if (!source) {
@@ -3428,7 +3421,6 @@ std::expected<Extraction, std::string> extract(const Options &options) {
 
 	tool.appendArgumentsAdjuster(
 	    tooling::getInsertArgumentAdjuster({"-isystem", provider_include}, tooling::ArgumentInsertPosition::END));
-
 	const std::string prefix = XPORT_LLVM_PREFIX;
 	tool.appendArgumentsAdjuster(tooling::getInsertArgumentAdjuster(
 	    {"-std=c++23", "-DXPORT_PARSING=1", "-fparse-all-comments", "-nostdinc++", "-isystem",
@@ -3438,7 +3430,6 @@ std::expected<Extraction, std::string> extract(const Options &options) {
 	Extraction extraction;
 	auto pointer_contracts =
 	    PointerContractResolver::make({options.pointer_facts, options.pointer_rules, options.profile});
-
 	if (!pointer_contracts) {
 		return std::unexpected(pointer_contracts.error());
 	}

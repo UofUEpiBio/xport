@@ -53,6 +53,7 @@ cumulative_totals(std::vector<double> values)
 		total += value;
 		value = total;
 	}
+
 	return values;
 }
 
@@ -62,6 +63,7 @@ ordered_limits(std::array<int, 2> limits)
 	if (limits[1] < limits[0]) {
 		std::swap(limits[0], limits[1]);
 	}
+
 	return limits;
 }
 
@@ -81,6 +83,7 @@ double_rows(std::vector<std::vector<int>> rows)
 			value *= 2;
 		}
 	}
+
 	return rows;
 }
 
@@ -91,6 +94,7 @@ label_counts(const std::list<std::string> &labels)
 	for (const auto &label : labels) {
 		++counts[label];
 	}
+
 	return counts;
 }
 
@@ -138,6 +142,7 @@ format(std::variant<int, std::string> value)
 	if (const int *number = std::get_if<int>(&value)) {
 		return std::to_string(*number);
 	}
+
 	return std::get<std::string>(std::move(value));
 }
 
@@ -171,6 +176,7 @@ counter_from_reading(const Reading &reading)
 	if (reading.mode != Mode::Manual) {
 		throw std::invalid_argument("only manual counters can be restored");
 	}
+
 	return Counter(reading.current(), reading.label);
 }
 } // namespace basic

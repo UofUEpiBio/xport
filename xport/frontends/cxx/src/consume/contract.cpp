@@ -64,8 +64,10 @@ const contracts::SchemaBuilder<ConsumeSite> &binding() {
 						      " contradicts the parameter type, which is " +
 						      std::string(contracts::label_of(native_transfer(site)));
 				       }
+
 				       return std::nullopt;
 			       });
+
 		out.constraint("writable-matches-const-ness",
 			       [](const ConsumeSite &site, const FactSet &facts,
 				  const contracts::Origins &) -> std::optional<std::string> {
@@ -76,8 +78,10 @@ const contracts::SchemaBuilder<ConsumeSite> &binding() {
 						      " contradicts the parameter type: const-ness "
 						      "settles mutability";
 				       }
+
 				       return std::nullopt;
 			       });
+
 		out.constraint("only-a-pointer-like-form-is-nullable",
 			       [](const ConsumeSite &site, const FactSet &facts,
 				  const contracts::Origins &) -> std::optional<std::string> {
@@ -86,10 +90,13 @@ const contracts::SchemaBuilder<ConsumeSite> &binding() {
 						      "reference, a by-value class and a weak_ptr are "
 						      "never null";
 				       }
+
 				       return std::nullopt;
 			       });
+
 		return out;
 	}();
+
 	return builder;
 }
 
@@ -98,6 +105,7 @@ const std::vector<std::string> &conventions() {
 	    "modern/pointer-like-argument-nullable: param.form in ['pointer', 'const_pointer', "
 	    "'unique_ptr', 'shared_ptr'] => nullable:true",
 	};
+
 	return rules;
 }
 

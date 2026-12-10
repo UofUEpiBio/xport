@@ -36,11 +36,10 @@ main()
 	b.define_func(std::move(f_t),
 	    Func { "f", a, c, Shape { Shape::Strided { { Dim { Dim::Fixed { 3 } }, Dim { Dim::Dynamic {} } }, 0 } },
 		1 });
+
 	b.define_func(std::move(g_t), Func { "g", c, std::nullopt, Shape { Shape::Accessor { f } }, 2 });
 	b.define_api(std::move(api_t), Api { { a, c }, { f, g } });
-
 	int failures = 0;
-
 	{
 		Builder bad;
 		auto [bapi, bapi_t] = bad.declare_api();

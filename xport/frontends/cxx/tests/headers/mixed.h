@@ -20,9 +20,11 @@ static int hidden(int);
 namespace detail {
 int impl();
 }
+
 class K {
 public:
 	int method();
 };
+
 template <class T> T twice(T);
 } // namespace lib

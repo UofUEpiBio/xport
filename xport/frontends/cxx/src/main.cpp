@@ -31,7 +31,6 @@ int main(int argc, char **argv) {
 	using xport::ExceptionNames;
 	using xport::RuleProfile;
 	CLI::App cli{"xport cxx frontend", "xport-frontend-cxx"};
-
 	xport::Options options;
 	std::string config_path;
 	auto *input = cli.add_option_group("Input", "Choose one input mode");
@@ -39,10 +38,8 @@ int main(int argc, char **argv) {
 	auto *config = input->add_option("--config", config_path, "Driver configuration document (CBOR)");
 	auto *header = input->add_option("--header", options.input, "Provider header for single-header mode");
 	auto *library = cli.add_option("--library", options.library, "Library name in single-header mode");
-
 	header->needs(library);
 	library->excludes(config);
-
 	cli.add_option("--gad-out", options.gad_out, "Path to write the GAD document")->required();
 	cli.add_flag("--allow-partial", options.allow_partial, "Warn and continue when a declaration cannot be bound");
 	cli.add_option("--exception-names", options.exception_names,
@@ -93,7 +90,6 @@ int main(int argc, char **argv) {
 		options.input = std::filesystem::absolute(options.input).string();
 		options.include_roots = {std::filesystem::path(options.input).parent_path().string()};
 		options.exclude_namespaces = {"detail", "internal"};
-
 		if (separator != argv + argc) {
 			options.flags.assign(separator + 1, argv + argc);
 		}
@@ -107,7 +103,6 @@ int main(int argc, char **argv) {
 
 	xport::Selection selection = xport::select(options, std::move(*extraction));
 	bool unsupported = false;
-
 	for (const xport::Skipped &s : selection.model.skipped) {
 		if (s.quiet) {
 			continue;

@@ -29,6 +29,7 @@ struct Plan {
 		size_t owner;
 		ConversionKind kind;
 	};
+
 	const Options *options = nullptr;
 	const Selection *selection = nullptr;
 	std::vector<GadType> types;		  // in creation order: a type comes after the types it contains

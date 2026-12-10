@@ -21,6 +21,7 @@ public:
 	void adopt(XPORT_ANNO("xport:pointer=extent:one,lifetime:object") const float *value);
 	float total() const;
 };
+
 int references_are_calls(const int &x);
 XPORT_ANNO("xport:pointer.return=extent:one") const float *peek();
 
@@ -37,6 +38,7 @@ public:
 	void captured(const float *p [[clang::lifetime_capture_by(this)]]);
 	void unknown(const float *x);
 };
+
 void nonnull_one(int *x __attribute__((nonnull)));
 class Handle {};
 void handle_ref(Handle &h);
@@ -47,6 +49,7 @@ class Observer {
 public:
 	Observer(Handle *h) : seen_(h) {}
 };
+
 void handle_forever(XPORT_ANNO("xport:pointer=lifetime:program") Handle *h);
 void handle_free_object(XPORT_ANNO("xport:pointer=lifetime:object") Handle *h);
 class RefKeeper {
@@ -55,12 +58,14 @@ class RefKeeper {
 public:
 	RefKeeper(Handle &h) : kept_(h) {}
 };
+
 class Copier {
 	[[maybe_unused]] Handle copy_;
 
 public:
 	Copier(const Handle &h) : copy_(h) {}
 };
+
 class Holder {
 public:
 	void hold(Handle *h);
@@ -73,6 +78,7 @@ class Sink {
 public:
 	void feed(XPORT_ANNO("xport:pointer=extent:one") const int *x);
 };
+
 void nested_no_extent(const std::vector<const float *> &xs);
 void nested_no_alias(XPORT_ANNO("xport:pointer.elem=extent:one,lifetime:call") std::vector<float *> &xs);
 void nested_alias_identity(XPORT_ANNO("xport:pointer.elem=extent:one,lifetime:call,alias:identity")

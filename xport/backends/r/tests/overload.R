@@ -51,6 +51,7 @@ calls <- 0L
 invisible(.xp_overload("f", list(1, 2), list(candidates = list(list(formals = c("a", "b"),
   scorers = list(chr, counting), receiver = 0L)), by_arity = list(`2` = 1L), cacheable = FALSE),
   function(i) function(a, b) NULL) |> tryCatch(error = identity))
+
 stopifnot(calls == 0L)
 
 table <- .xp_table("t1", spec(TRUE))
