@@ -16,6 +16,8 @@ FetchContent_Declare(libcbor
 set(CMAKE_WARN_DEPRECATED FALSE CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(libcbor)
 unset(CMAKE_WARN_DEPRECATED CACHE)
+# libcbor turns on LTO for itself, which leaves bitcode in libcbor.a that GNU ld cannot link without a plugin.
+set_target_properties(cbor PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 add_library(gdecl_rt INTERFACE)
 target_include_directories(gdecl_rt INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
