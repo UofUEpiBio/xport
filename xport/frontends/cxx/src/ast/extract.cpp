@@ -3246,6 +3246,7 @@ public:
 	std::unique_ptr<FrontendAction> create() override { return std::make_unique<Action>(lowering_); }
 };
 
+#if defined(__APPLE__)
 bool has_flag(const std::vector<std::string> &flags, std::string_view name) {
 	for (const std::string &f : flags) {
 		if (f == name || f.starts_with(std::string(name) + "=")) {
@@ -3256,7 +3257,6 @@ bool has_flag(const std::vector<std::string> &flags, std::string_view name) {
 	return false;
 }
 
-#if defined(__APPLE__)
 // libc++ needs the OS's C headers, which macOS only ships in an SDK. With
 // no SDKROOT and no -isysroot, ask the OS.
 std::string find_sdk() {
