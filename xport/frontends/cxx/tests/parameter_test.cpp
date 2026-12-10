@@ -12,6 +12,7 @@ TEST_CASE("default direction, nullability and exceptions") {
 	CHECK(parameter(s, "d::take", "t").use.access.nullable);
 	CHECK_FALSE(parameter(s, "d::take_ref", "t").use.access.nullable);
 	CHECK_FALSE(function(s, "d::fail").status_only);
+	CHECK(function(s, "d::Thing::new").noexcept_declared); // the implicit constructor
 }
 
 TEST_CASE("override direction, nullability and exceptions in config") {

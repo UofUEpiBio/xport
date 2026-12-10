@@ -38,12 +38,13 @@ Output compile(const Scratch &scratch, const std::string &source, const std::str
 #if defined(__APPLE__)
 	command += " -isysroot \"${SDKROOT:-$(xcrun --show-sdk-path)}\"";
 #endif
-	for (const std::string &directory :
-	     {std::filesystem::path(source).parent_path().string(), std::string(XPORT_TEST_ABI),
-	      std::string(XPORT_TEST_RUNTIME), std::string(XPORT_TEST_HEADERS)}) {
+	for (const std::string &directory : {std::filesystem::path(source).parent_path().string(),
+					     std::string(XPORT_TEST_ABI), std::string(XPORT_TEST_RUNTIME)}) {
 		command += " -I" + quoted(directory);
 	}
 
+	// -iquote, because features.h among the test headers would shadow glibc's <features.h>.
+	command += " -iquote " + quoted(XPORT_TEST_HEADERS);
 	return run(scratch, command + " " + quoted(source));
 }
 

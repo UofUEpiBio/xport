@@ -2364,6 +2364,17 @@ public:
 	}
 
 private:
+	bool is_nothrow(const FunctionDecl *fd) {
+		const auto *prototype = fd->getType()->getAs<FunctionProtoType>();
+		if (prototype == nullptr) {
+			return false;
+		}
+
+		// Implicit and defaulted functions start unevaluated, and isNothrow is undefined on those.
+		prototype = sema_->ResolveExceptionSpec(fd->getLocation(), prototype);
+		return prototype != nullptr && prototype->isNothrow();
+	}
+
 	std::vector<Thrown> thrown_types(const FunctionDecl *fd) {
 		const auto *prototype = fd->getType()->getAs<FunctionProtoType>();
 		ThrowFinder finder;
@@ -2577,8 +2588,7 @@ private:
 			return std::unexpected(stated.error());
 		}
 
-		const auto *prototype = fd->getType()->getAs<FunctionProtoType>();
-		f.noexcept_declared = prototype != nullptr && prototype->isNothrow();
+		f.noexcept_declared = is_nothrow(fd);
 		if (!f.noexcept_declared) {
 			f.throws = thrown_types(fd);
 		}
@@ -2870,7 +2880,7 @@ private:
 
 			if (method->getAccess() != AS_public || method->isOverloadedOperator() ||
 			    method->isVolatile() || method->getRefQualifier() == RQ_RValue || counts[name] != 1 ||
-			    signature == nullptr || signature->isNothrow()) {
+			    signature == nullptr || is_nothrow(method)) {
 				continue;
 			}
 
