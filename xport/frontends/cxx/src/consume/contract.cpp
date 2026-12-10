@@ -44,32 +44,28 @@ const contracts::SchemaBuilder<ConsumeSite> &binding() {
 		// checked.
 		out.fact(transfer_fact, {.rules_may_set = false});
 		out.fact(writable_fact, {.rules_may_set = false});
-		out.fact(
-		    nullable_fact,
-		    {.asked = [](const ConsumeSite &s) { return may_be_null(s); },
-		     .required = [](const ConsumeSite &s,
-				    const FactSet &) { return may_be_null(s); },
-		     .missing =
-			 [](const ConsumeSite &) {
-				 return std::string(
-				     "missing consume fact 'nullable' (nullable:true or "
-				     "nullable:false); add an entry to frontend.cxx.consume_facts "
-				     "or "
-				     "a consume rule, or set frontend.cxx.profile = \"modern\"");
-			 }});
+		out.fact(nullable_fact,
+			 {.asked = [](const ConsumeSite &s) { return may_be_null(s); },
+			  .required = [](const ConsumeSite &s, const FactSet &) { return may_be_null(s); },
+			  .missing =
+			      [](const ConsumeSite &) {
+				      return std::string("missing consume fact 'nullable' (nullable:true or "
+							 "nullable:false); add an entry to frontend.cxx.consume_facts "
+							 "or "
+							 "a consume rule, or set frontend.cxx.profile = \"modern\"");
+			      }});
 
-		out.constraint(
-		    "transfer-matches-the-type",
-		    [](const ConsumeSite &site, const FactSet &facts,
-		       const contracts::Origins &) -> std::optional<std::string> {
-			    const auto stated = contracts::get(facts, transfer_fact);
-			    if (stated && *stated != native_transfer(site)) {
-				    return "transfer:" + std::string(contracts::label_of(*stated)) +
-					   " contradicts the parameter type, which is " +
-					   std::string(contracts::label_of(native_transfer(site)));
-			    }
-			    return std::nullopt;
-		    });
+		out.constraint("transfer-matches-the-type",
+			       [](const ConsumeSite &site, const FactSet &facts,
+				  const contracts::Origins &) -> std::optional<std::string> {
+				       const auto stated = contracts::get(facts, transfer_fact);
+				       if (stated && *stated != native_transfer(site)) {
+					       return "transfer:" + std::string(contracts::label_of(*stated)) +
+						      " contradicts the parameter type, which is " +
+						      std::string(contracts::label_of(native_transfer(site)));
+				       }
+				       return std::nullopt;
+			       });
 		out.constraint("writable-matches-const-ness",
 			       [](const ConsumeSite &site, const FactSet &facts,
 				  const contracts::Origins &) -> std::optional<std::string> {
@@ -82,18 +78,16 @@ const contracts::SchemaBuilder<ConsumeSite> &binding() {
 				       }
 				       return std::nullopt;
 			       });
-		out.constraint(
-		    "only-a-pointer-like-form-is-nullable",
-		    [](const ConsumeSite &site, const FactSet &facts,
-		       const contracts::Origins &) -> std::optional<std::string> {
-			    if (contracts::get(facts, nullable_fact) == true &&
-				!may_be_null(site)) {
-				    return "nullable:true contradicts the parameter type: a "
-					   "reference, a by-value class and a weak_ptr are "
-					   "never null";
-			    }
-			    return std::nullopt;
-		    });
+		out.constraint("only-a-pointer-like-form-is-nullable",
+			       [](const ConsumeSite &site, const FactSet &facts,
+				  const contracts::Origins &) -> std::optional<std::string> {
+				       if (contracts::get(facts, nullable_fact) == true && !may_be_null(site)) {
+					       return "nullable:true contradicts the parameter type: a "
+						      "reference, a by-value class and a weak_ptr are "
+						      "never null";
+				       }
+				       return std::nullopt;
+			       });
 		return out;
 	}();
 	return builder;
@@ -135,11 +129,11 @@ ConsumeResolver::ConsumeResolver(ConsumeResolver &&) noexcept = default;
 ConsumeResolver &ConsumeResolver::operator=(ConsumeResolver &&) noexcept = default;
 ConsumeResolver::~ConsumeResolver() = default;
 
-std::expected<ConsumeResolver, std::string>
-ConsumeResolver::make(const std::vector<std::string> &facts, const std::vector<std::string> &rules,
-		      RuleProfile profile) {
-	auto client = contracts::Client::make(
-	    consume_schema(), {facts, rules, "frontend.cxx.consume_rules", profile}, conventions());
+std::expected<ConsumeResolver, std::string> ConsumeResolver::make(const std::vector<std::string> &facts,
+								  const std::vector<std::string> &rules,
+								  RuleProfile profile) {
+	auto client = contracts::Client::make(consume_schema(), {facts, rules, "frontend.cxx.consume_rules", profile},
+					      conventions());
 	if (!client) {
 		return std::unexpected(client.error());
 	}
@@ -147,8 +141,8 @@ ConsumeResolver::make(const std::vector<std::string> &facts, const std::vector<s
 	return ConsumeResolver(std::move(*client));
 }
 
-std::expected<ConsumedArgument, std::string>
-ConsumeResolver::resolve(const ConsumeSite &site, const ConsumeDirectives &directives) {
+std::expected<ConsumedArgument, std::string> ConsumeResolver::resolve(const ConsumeSite &site,
+								      const ConsumeDirectives &directives) {
 	FactSet stated;
 	if (directives.ownership) {
 		// `owned` is either way an owned argument gets taken: copied or moved out of the
@@ -179,8 +173,7 @@ ConsumeResolver::resolve(const ConsumeSite &site, const ConsumeDirectives &direc
 		contracts::put(stated, writable_fact, *directives.writable);
 	}
 
-	auto resolved = client_.resolve(consume_engine_site(site), stated,
-					{site.declaration, site.parameter, ""});
+	auto resolved = client_.resolve(consume_engine_site(site), stated, {site.declaration, site.parameter, ""});
 	if (!resolved) {
 		return std::unexpected(resolved.error());
 	}

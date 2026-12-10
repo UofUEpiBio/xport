@@ -35,8 +35,7 @@ static void extents() {
 	xport::check_covers(3, 3);
 	xport::check_covers(4, int32_t(3));
 	xport::check_covers(0, uint8_t(0));
-	check(fails_with(XP_ERR_INVALID_ARGUMENT, [] { xport::check_covers(2, 3); }),
-	      "a short buffer is refused");
+	check(fails_with(XP_ERR_INVALID_ARGUMENT, [] { xport::check_covers(2, 3); }), "a short buffer is refused");
 	check(fails_with(XP_ERR_INVALID_ARGUMENT, [] { xport::check_covers(5, int32_t(-1)); }),
 	      "a negative extent is refused");
 }
@@ -45,8 +44,7 @@ static void object_storage_outlives_the_object_that_reads_it() {
 	xport::ResultStorage inputs;
 	int *value = inputs.allocate<int>(1);
 	*value = 7;
-	xp_handle h = xport::new_owned(xport::construct<Keeper>(static_cast<const int *>(value)),
-				       &keeper_type);
+	xp_handle h = xport::new_owned(xport::construct<Keeper>(static_cast<const int *>(value)), &keeper_type);
 	xport::retain_in<Keeper>(h, std::move(inputs));
 	Keeper::last_read = 0;
 	xport::release_handle<Keeper>(h, &keeper_type);
@@ -96,11 +94,9 @@ struct PointerCodec {
 	}
 };
 
-using PointerAdaptor =
-    xport::Callback<std::function<const int *(int)>, int32_t(int32_t), PointerCodec>;
+using PointerAdaptor = xport::Callback<std::function<const int *(int)>, int32_t(int32_t), PointerCodec>;
 
-static xp_status echo(void *, const void *const *args, xp_callback_sink sink, void *context,
-		      xp_error **error) {
+static xp_status echo(void *, const void *const *args, xp_callback_sink sink, void *context, xp_error **error) {
 	const int32_t reply = *static_cast<const int32_t *>(args[0]);
 	return sink(context, &reply, error);
 }
@@ -135,15 +131,13 @@ static void a_pinned_argument_outlives_its_handle() {
 	auto argument = xport::pin<Thing>(thing, &thing_type);
 	std::vector<xport::PinToken> tokens;
 	tokens.push_back(argument.keep_alive());
-	xp_handle watcher =
-	    xport::new_owned(xport::construct<Watcher>(argument.ptr), &watcher_type);
+	xp_handle watcher = xport::new_owned(xport::construct<Watcher>(argument.ptr), &watcher_type);
 	xport::retain_pins_in<Watcher>(watcher, std::move(tokens));
 
 	xport::release_handle<Thing>(thing, &thing_type);
 	check(Thing::alive == 1, "a pinned argument is not destroyed when the "
 				 "consumer releases its handle");
-	check(xport::pin<Watcher>(watcher, &watcher_type).ptr->watched->value == 9,
-	      "and the receiver still reads it");
+	check(xport::pin<Watcher>(watcher, &watcher_type).ptr->watched->value == 9, "and the receiver still reads it");
 	Watcher::last_seen = 0;
 	xport::release_handle<Watcher>(watcher, &watcher_type);
 	check(Watcher::last_seen == 9, "the receiver read it while being destroyed");
@@ -156,8 +150,7 @@ static void the_other_order_and_unpinned_handles_are_ordinary() {
 	std::vector<xport::PinToken> tokens;
 	tokens.push_back(argument.keep_alive());
 
-	xp_handle watcher =
-	    xport::new_owned(xport::construct<Watcher>(argument.ptr), &watcher_type);
+	xp_handle watcher = xport::new_owned(xport::construct<Watcher>(argument.ptr), &watcher_type);
 	xport::retain_pins_in<Watcher>(watcher, std::move(tokens));
 	xport::release_handle<Watcher>(watcher, &watcher_type);
 	check(Thing::alive == 1, "releasing the receiver first leaves the argument to its handle");
@@ -250,8 +243,7 @@ static void pins_that_form_a_cycle_are_collected() {
 static void an_object_that_keeps_things_is_not_handed_to_the_provider() {
 	xp_handle a = peer(), b = peer();
 	keep(a, b);
-	check(fails_with(XP_ERR_INVALID_ARGUMENT,
-			 [&] { (void)xport::take_unique<Peer>(a, &peer_type); }),
+	check(fails_with(XP_ERR_INVALID_ARGUMENT, [&] { (void)xport::take_unique<Peer>(a, &peer_type); }),
 	      "an object that keeps another alive cannot be handed to the provider");
 	xport::ResultStorage storage;
 	xp_handle c = peer();
@@ -261,8 +253,7 @@ static void an_object_that_keeps_things_is_not_handed_to_the_provider() {
 	held.allocate<int>(1);
 
 	xport::retain_in<Peer>(c, std::move(held));
-	check(fails_with(XP_ERR_INVALID_ARGUMENT,
-			 [&] { (void)xport::take_unique<Peer>(c, &peer_type); }),
+	check(fails_with(XP_ERR_INVALID_ARGUMENT, [&] { (void)xport::take_unique<Peer>(c, &peer_type); }),
 	      "nor one that keeps storage");
 	release(a);
 	release(b);
@@ -291,8 +282,7 @@ static void a_borrowed_handle_is_kept_through_its_owner() {
 
 	xp_handle owner = xport::new_owned(std::make_unique<Parent>(), &parent_type);
 	auto owner_pin = xport::pin<Parent>(owner, &parent_type, true, true);
-	xp_handle borrowed_child =
-	    xport::new_borrowed(&owner_pin.ptr->child, &peer_type, owner_pin.source, true);
+	xp_handle borrowed_child = xport::new_borrowed(&owner_pin.ptr->child, &peer_type, owner_pin.source, true);
 	auto receiver = xport::pin<Peer>(borrowed_child, &peer_type);
 
 	check(receiver.retained != nullptr && receiver.pinned != nullptr,

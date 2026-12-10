@@ -60,8 +60,7 @@ struct OwnershipSettings {
 
 class OwnershipResolver {
 public:
-	static std::expected<OwnershipResolver, std::string>
-	make(const OwnershipSettings &settings);
+	static std::expected<OwnershipResolver, std::string> make(const OwnershipSettings &settings);
 	OwnershipResolver(OwnershipResolver &&) noexcept;
 	OwnershipResolver &operator=(OwnershipResolver &&) noexcept;
 	~OwnershipResolver();

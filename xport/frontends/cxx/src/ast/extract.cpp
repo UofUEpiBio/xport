@@ -78,8 +78,8 @@ std::vector<std::string> annotation_texts(const Decl *decl, const ASTContext &co
 	// Clang only associates certain documentation comment markers after
 	// declarations. An ordinary xport comment can also follow the declaration on
 	// the same line!
-	const auto end = Lexer::getLocForEndOfToken(sm.getExpansionLoc(decl->getEndLoc()), 0, sm,
-						    context.getLangOpts());
+	const auto end =
+	    Lexer::getLocForEndOfToken(sm.getExpansionLoc(decl->getEndLoc()), 0, sm, context.getLangOpts());
 
 	if (end.isValid()) {
 		const auto [file, offset] = sm.getDecomposedLoc(end);
@@ -111,8 +111,7 @@ struct ContractAnnotation {
 };
 
 std::expected<std::vector<ContractAnnotation>, std::string>
-contract_annotations(const Decl *decl, bool on_function, const ASTContext &context,
-		     llvm::StringRef kind) {
+contract_annotations(const Decl *decl, bool on_function, const ASTContext &context, llvm::StringRef kind) {
 	std::vector<ContractAnnotation> out;
 	for (const auto *redecl : decl->redecls()) {
 		for (const std::string &annotation : annotation_texts(redecl, context)) {
@@ -135,9 +134,8 @@ contract_annotations(const Decl *decl, bool on_function, const ASTContext &conte
 			if (on_function) {
 				const auto [first, rest] = path.split('.');
 				if (first.empty()) {
-					return std::unexpected(
-					    "xport:" + kind.str() +
-					    " on a function needs PARAMETER[.PATH]");
+					return std::unexpected("xport:" + kind.str() +
+							       " on a function needs PARAMETER[.PATH]");
 				}
 
 				parameter = first.str();
@@ -162,8 +160,7 @@ pointer_annotations(const Decl *decl, bool on_function, const ASTContext &contex
 	for (const ContractAnnotation &item : *stated) {
 		auto facts = parse_pointer_facts(item.facts);
 		if (!facts) {
-			return std::unexpected("annotation '" + item.annotation +
-					       "': " + facts.error());
+			return std::unexpected("annotation '" + item.annotation + "': " + facts.error());
 		}
 
 		out[item.key].overlay(*facts);
@@ -183,8 +180,7 @@ callback_annotations(const Decl *decl, bool on_function, const ASTContext &conte
 	for (const ContractAnnotation &item : *stated) {
 		auto facts = parse_callback_facts(item.facts);
 		if (!facts) {
-			return std::unexpected("annotation '" + item.annotation +
-					       "': " + facts.error());
+			return std::unexpected("annotation '" + item.annotation + "': " + facts.error());
 		}
 
 		contracts::overlay(out[item.key], *facts);
@@ -280,8 +276,8 @@ std::expected<Lowered, std::string> lower_scalar(QualType type, const ASTContext
 		case 64:
 			return Lowered{is_signed ? Dtype::I64 : Dtype::U64, spelling};
 		default:
-			return std::unexpected("'" + type.getAsString(policy) + "' has no " +
-					       std::to_string(bits) + "-bit scalar");
+			return std::unexpected("'" + type.getAsString(policy) + "' has no " + std::to_string(bits) +
+					       "-bit scalar");
 		}
 	}
 
@@ -305,8 +301,7 @@ class ThrowFinder : public RecursiveASTVisitor<ThrowFinder> {
 public:
 	std::vector<QualType> thrown;
 	bool VisitCXXThrowExpr(CXXThrowExpr *expr) {
-		if (const Expr *sub =
-			expr->getSubExpr()) { // `throw;` rethrows something already caught
+		if (const Expr *sub = expr->getSubExpr()) { // `throw;` rethrows something already caught
 			thrown.push_back(sub->getType().getNonReferenceType().getUnqualifiedType());
 		}
 
@@ -345,7 +340,8 @@ bool assigns_without_reading(const Stmt *stmt, const ParmVarDecl *param, bool po
 	if (const auto *op = dyn_cast<BinaryOperator>(stmt); op != nullptr && op->getOpcode() == BO_Assign) {
 		lhs = op->getLHS();
 		rhs = op->getRHS();
-	} else if (const auto *call = dyn_cast<CXXOperatorCallExpr>(stmt); call != nullptr && call->getOperator() == OO_Equal && call->getNumArgs() == 2) {
+	} else if (const auto *call = dyn_cast<CXXOperatorCallExpr>(stmt);
+		   call != nullptr && call->getOperator() == OO_Equal && call->getNumArgs() == 2) {
 		lhs = call->getArg(0);
 		rhs = call->getArg(1);
 	}
@@ -403,8 +399,7 @@ bool is_standard_exception(const CXXRecordDecl *rd) {
 		return true;
 	}
 
-	return rd->hasDefinition() &&
-	       std::ranges::any_of(rd->bases(), [](const CXXBaseSpecifier &base) {
+	return rd->hasDefinition() && std::ranges::any_of(rd->bases(), [](const CXXBaseSpecifier &base) {
 		       const auto *parent = base.getType()->getAsCXXRecordDecl();
 		       return base.getAccessSpecifier() == AS_public && parent != nullptr &&
 			      is_standard_exception(parent);
@@ -416,8 +411,8 @@ bool has_public_access(const NamedDecl *decl) {
 		return false;
 	}
 
-	for (const DeclContext *dc = decl->getDeclContext();
-	     const auto *record = dyn_cast<CXXRecordDecl>(dc); dc = dc->getParent()) {
+	for (const DeclContext *dc = decl->getDeclContext(); const auto *record = dyn_cast<CXXRecordDecl>(dc);
+	     dc = dc->getParent()) {
 		if (record->getAccess() == AS_private || record->getAccess() == AS_protected) {
 			return false;
 		}
@@ -444,13 +439,11 @@ class ParameterUses : public RecursiveASTVisitor<ParameterUses> {
 public:
 	bool stored_into_member = false, stored_by_address = false, escapes = false;
 
-	ParameterUses(ASTContext &context, const ParmVarDecl *param)
-	    : context_(context), param_(param) {}
+	ParameterUses(ASTContext &context, const ParmVarDecl *param) : context_(context), param_(param) {}
 
 	static bool is_this_member(const Expr *e) {
 		const auto *member = dyn_cast<MemberExpr>(e->IgnoreParenImpCasts());
-		return member != nullptr &&
-		       isa<CXXThisExpr>(member->getBase()->IgnoreParenImpCasts());
+		return member != nullptr && isa<CXXThisExpr>(member->getBase()->IgnoreParenImpCasts());
 	}
 
 	bool VisitDeclRefExpr(DeclRefExpr *ref) {
@@ -472,11 +465,9 @@ public:
 				return true;
 			}
 
-			if (isa<ImplicitCastExpr>(parent) || isa<ParenExpr>(parent) ||
-			    isa<ExprWithCleanups>(parent)) {
+			if (isa<ImplicitCastExpr>(parent) || isa<ParenExpr>(parent) || isa<ExprWithCleanups>(parent)) {
 				if (const auto *cast = dyn_cast<ImplicitCastExpr>(parent);
-				    cast != nullptr &&
-				    (cast->getCastKind() == CK_PointerToBoolean)) {
+				    cast != nullptr && (cast->getCastKind() == CK_PointerToBoolean)) {
 					return true; // a null test
 				}
 
@@ -485,8 +476,7 @@ public:
 			}
 
 			if (const auto *unary = dyn_cast<UnaryOperator>(parent)) {
-				if (unary->getOpcode() == UO_Deref ||
-				    unary->getOpcode() == UO_LNot) {
+				if (unary->getOpcode() == UO_Deref || unary->getOpcode() == UO_LNot) {
 					return true;
 				}
 
@@ -496,8 +486,7 @@ public:
 					continue;
 				}
 			} else if (const auto *subscript = dyn_cast<ArraySubscriptExpr>(parent)) {
-				if (subscript->getBase()->IgnoreParenImpCasts() ==
-					child->IgnoreParenImpCasts() ||
+				if (subscript->getBase()->IgnoreParenImpCasts() == child->IgnoreParenImpCasts() ||
 				    subscript->getBase() == child) {
 					return true;
 				}
@@ -505,15 +494,15 @@ public:
 				if (member->isArrow()) {
 					return true;
 				}
-			} else if (isa<IfStmt>(parent) || isa<WhileStmt>(parent) ||
-				   isa<ConditionalOperator>(parent)) {
+			} else if (isa<IfStmt>(parent) || isa<WhileStmt>(parent) || isa<ConditionalOperator>(parent)) {
 				return true;
 			} else if (const auto *binary = dyn_cast<BinaryOperator>(parent)) {
 				if (binary->isComparisonOp()) {
 					return true;
 				}
 
-				if (binary->getOpcode() == BO_Assign && binary->getRHS()->IgnoreParenImpCasts() == child->IgnoreParenImpCasts()) {
+				if (binary->getOpcode() == BO_Assign &&
+				    binary->getRHS()->IgnoreParenImpCasts() == child->IgnoreParenImpCasts()) {
 					(is_this_member(binary->getLHS()) ? stored_into_member : escapes) = true;
 					stored_by_address |= address_taken && is_this_member(binary->getLHS());
 					return true;
@@ -521,13 +510,10 @@ public:
 			} else if (const auto *call = dyn_cast<CXXMemberCallExpr>(parent)) {
 				const CXXMethodDecl *method = call->getMethodDecl();
 				const Expr *object = call->getImplicitObjectArgument();
-				if (method != nullptr && object != nullptr &&
-				    is_this_member(object) && method->getIdentifier() != nullptr &&
-				    sm_in_std(method) &&
-				    (method->getName() == "push_back" ||
-				     method->getName() == "emplace_back" ||
-				     method->getName() == "insert" ||
-				     method->getName() == "assign" ||
+				if (method != nullptr && object != nullptr && is_this_member(object) &&
+				    method->getIdentifier() != nullptr && sm_in_std(method) &&
+				    (method->getName() == "push_back" || method->getName() == "emplace_back" ||
+				     method->getName() == "insert" || method->getName() == "assign" ||
 				     method->getName() == "emplace")) {
 					stored_into_member = true;
 					stored_by_address |= address_taken;
@@ -552,8 +538,7 @@ Evidence evidence_of(ASTContext &context, const FunctionDecl *fd, unsigned index
 	for (const FunctionDecl *redecl : fd->redecls()) {
 		const ParmVarDecl *p = redecl->getParamDecl(index);
 		if (p->hasAttr<NonNullAttr>() ||
-		    p->getType()->getNullability() ==
-			std::optional<NullabilityKind>(NullabilityKind::NonNull)) {
+		    p->getType()->getNullability() == std::optional<NullabilityKind>(NullabilityKind::NonNull)) {
 			out.nonnull = true;
 		}
 
@@ -604,8 +589,7 @@ Evidence evidence_of(ASTContext &context, const FunctionDecl *fd, unsigned index
 				uses.stored_into_member |= mentions;
 				const QualType member_type = init->getMember()->getType();
 				uses.stored_by_address |=
-				    mentions && (member_type->isReferenceType() ||
-						 member_type->isPointerType());
+				    mentions && (member_type->isReferenceType() || member_type->isPointerType());
 			} else {
 				uses.escapes |= in_init.escapes || in_init.stored_into_member;
 			}
@@ -672,8 +656,7 @@ class Lowering {
 	struct PathStep {
 		SignatureContext &slot;
 		bool saved_input;
-		PathStep(SignatureContext &s, std::string segment,
-			 std::optional<bool> input = std::nullopt)
+		PathStep(SignatureContext &s, std::string segment, std::optional<bool> input = std::nullopt)
 		    : slot(s), saved_input(s.input) {
 			slot.path.push_back(std::move(segment));
 			if (input) {
@@ -691,8 +674,8 @@ class Lowering {
 	const PrintingPolicy &policy() const { return context_->getPrintingPolicy(); }
 
 	int intern(Type type) {
-		auto [it, inserted] = type_ids_.emplace(type.cxx + '\x1f' + type.contract_key,
-							static_cast<int>(out_.types.size()));
+		auto [it, inserted] =
+		    type_ids_.emplace(type.cxx + '\x1f' + type.contract_key, static_cast<int>(out_.types.size()));
 		if (inserted) {
 			out_.types.push_back(std::move(type));
 		}
@@ -729,16 +712,14 @@ class Lowering {
 		return out;
 	}
 
-	void directive_error(const Decl *decl, const std::string &name,
-			     const std::string &message) const {
+	void directive_error(const Decl *decl, const std::string &name, const std::string &message) const {
 		auto &diagnostics = context_->getDiagnostics();
-		diagnostics.Report(decl->getLocation(),
-				   diagnostics.getCustomDiagID(DiagnosticsEngine::Error, "%0"))
+		diagnostics.Report(decl->getLocation(), diagnostics.getCustomDiagID(DiagnosticsEngine::Error, "%0"))
 		    << (name + ": " + message);
 	}
 
-	std::optional<Directives>
-	directives_for(const Decl *decl, const std::string &name, std::string_view configured_representation = {}) const {
+	std::optional<Directives> directives_for(const Decl *decl, const std::string &name,
+						 std::string_view configured_representation = {}) const {
 		std::vector<Directive> inlines;
 		auto read = [&](const Decl *at, const std::string &target) {
 			for (const std::string &annotation : annotation_texts(at, *context_)) {
@@ -751,12 +732,10 @@ class Lowering {
 				auto parsed = parse_directive(text.str());
 				if (parsed && !target.empty()) {
 					if (!parsed->target.empty()) {
-						parsed = std::unexpected(
-						    "a parameter annotation already has a target");
+						parsed = std::unexpected("a parameter annotation already has a target");
 					} else {
 						parsed->target = target;
-						if (auto valid = validate_directive(*parsed);
-						    !valid) {
+						if (auto valid = validate_directive(*parsed); !valid) {
 							parsed = std::unexpected(valid.error());
 						}
 					}
@@ -781,11 +760,9 @@ class Lowering {
 			if (const auto *signature = dyn_cast<FunctionDecl>(decl)) {
 				if (const auto *function = dyn_cast<FunctionDecl>(redecl)) {
 					for (unsigned i = 0; i < function->getNumParams(); ++i) {
-						auto target =
-						    signature->getParamDecl(i)->getNameAsString();
+						auto target = signature->getParamDecl(i)->getNameAsString();
 						if (!read(function->getParamDecl(i),
-							  target.empty() ? "arg" + std::to_string(i)
-									 : target)) {
+							  target.empty() ? "arg" + std::to_string(i) : target)) {
 							return std::nullopt;
 						}
 					}
@@ -794,8 +771,7 @@ class Lowering {
 		}
 
 		std::string direction_target;
-		if (const auto *function = dyn_cast<FunctionDecl>(decl);
-		    function && function->getNumParams() == 1) {
+		if (const auto *function = dyn_cast<FunctionDecl>(decl); function && function->getNumParams() == 1) {
 			direction_target = function->getParamDecl(0)->getNameAsString();
 			if (direction_target.empty()) {
 				direction_target = "arg0";
@@ -804,14 +780,12 @@ class Lowering {
 
 		auto resolve = [&]() {
 			if (configured_representation.empty()) {
-				return resolve_directives(name, inlines, options_.directives,
-							  direction_target);
+				return resolve_directives(name, inlines, options_.directives, direction_target);
 			}
 
 			auto rules = options_.directives;
 			rules.push_back({name,
-					 {{DirectiveKey::Representation, "",
-					   std::string(configured_representation)}},
+					 {{DirectiveKey::Representation, "", std::string(configured_representation)}},
 					 "frontend.cxx record options"});
 
 			return resolve_directives(name, inlines, rules, direction_target);
@@ -913,11 +887,9 @@ class Lowering {
 		}
 
 		for (const auto &[site, directive] : *directives) {
-			if (site.first != DirectiveKey::Rename &&
-			    site.first != DirectiveKey::Ignore) {
+			if (site.first != DirectiveKey::Rename && site.first != DirectiveKey::Ignore) {
 				directive_error(definition, cxx.substr(2),
-						std::string(directive_name(site.first)) +
-						    " does not apply to an enum");
+						std::string(directive_name(site.first)) + " does not apply to an enum");
 				return fail("invalid enum directive");
 			}
 		}
@@ -932,16 +904,14 @@ class Lowering {
 		for (const EnumConstantDecl *constant : definition->enumerators()) {
 			const llvm::APSInt &value = constant->getInitVal();
 			constexpr int64_t exact_limit = INT64_C(1) << 53;
-			const bool out_of_range =
-			    value.isUnsigned()
-				? value.getActiveBits() > 54 ||
-				      value.getZExtValue() > static_cast<uint64_t>(exact_limit)
-				: value.getSignificantBits() > 55 ||
-				      value.getSExtValue() < -exact_limit ||
-				      value.getSExtValue() > exact_limit;
+			const bool out_of_range = value.isUnsigned()
+						      ? value.getActiveBits() > 54 ||
+							    value.getZExtValue() > static_cast<uint64_t>(exact_limit)
+						      : value.getSignificantBits() > 55 ||
+							    value.getSExtValue() < -exact_limit ||
+							    value.getSExtValue() > exact_limit;
 			if (out_of_range) {
-				return fail("enumerator " + constant->getNameAsString() +
-					    " is beyond +-2^53");
+				return fail("enumerator " + constant->getNameAsString() + " is beyond +-2^53");
 			}
 
 			record.enumerators.emplace_back(constant->getNameAsString(), value.getExtValue());
@@ -958,8 +928,7 @@ class Lowering {
 	}
 
 	bool is_struct_like(const CXXRecordDecl *rd, bool explicit_value) const {
-		if (!rd->isAggregate() || rd->isPolymorphic() || rd->getNumBases() != 0 ||
-		    rd->getNumVBases() != 0) {
+		if (!rd->isAggregate() || rd->isPolymorphic() || rd->getNumBases() != 0 || rd->getNumVBases() != 0) {
 			return false;
 		}
 
@@ -974,10 +943,8 @@ class Lowering {
 		return std::ranges::distance(rd->fields()) > 0;
 	}
 
-	std::expected<int, std::string> register_struct(const CXXRecordDecl *rd,
-							const std::string &cxx,
-							const std::vector<std::string> &parts,
-							const Location &where,
+	std::expected<int, std::string> register_struct(const CXXRecordDecl *rd, const std::string &cxx,
+							const std::vector<std::string> &parts, const Location &where,
 							RepresentationSource source) {
 		StructDecl record;
 		record.name = parts.back();
@@ -989,14 +956,12 @@ class Lowering {
 
 		for (const FieldDecl *field : rd->fields()) {
 			if (field->isBitField()) {
-				return std::unexpected("field " + field->getNameAsString() +
-						       " is a bit-field");
+				return std::unexpected("field " + field->getNameAsString() + " is a bit-field");
 			}
 
 			auto type = lower_value(field->getType());
 			if (!type) {
-				return std::unexpected("field " + field->getNameAsString() + ": " +
-						       type.error());
+				return std::unexpected("field " + field->getNameAsString() + ": " + type.error());
 			}
 
 			record.fields.push_back({field->getNameAsString(), *type});
@@ -1016,10 +981,8 @@ class Lowering {
 		return intern(std::move(type));
 	}
 
-	std::expected<int, std::string> register_class(const CXXRecordDecl *rd,
-						       const std::string &cxx,
-						       const std::vector<std::string> &parts,
-						       const Location &where,
+	std::expected<int, std::string> register_class(const CXXRecordDecl *rd, const std::string &cxx,
+						       const std::vector<std::string> &parts, const Location &where,
 						       RepresentationSource source) {
 		sema_->ForceDeclarationOfImplicitMembers(const_cast<CXXRecordDecl *>(rd));
 		const CXXDestructorDecl *dtor = rd->getDestructor();
@@ -1035,8 +998,7 @@ class Lowering {
 		record.representation_source = source;
 		for (const CXXConstructorDecl *ctor : rd->ctors()) {
 			if (ctor->isCopyConstructor()) {
-				record.copyable =
-				    !ctor->isDeleted() && ctor->getAccess() == AS_public;
+				record.copyable = !ctor->isDeleted() && ctor->getAccess() == AS_public;
 			}
 		}
 
@@ -1054,8 +1016,7 @@ class Lowering {
 	}
 
 public:
-	std::expected<int, std::string> register_record(const CXXRecordDecl *record,
-							bool classes_only = false) {
+	std::expected<int, std::string> register_record(const CXXRecordDecl *record, bool classes_only = false) {
 		if (!has_public_access(record)) {
 			return std::unexpected("type is inaccessible outside its enclosing class");
 		}
@@ -1111,23 +1072,21 @@ public:
 		const std::string name = cxx.substr(2);
 		const bool configured_value =
 		    std::ranges::find(options_.value_types, name) != options_.value_types.end();
-		const bool configured_identity = std::ranges::find(options_.identity_types, name) !=
-						 options_.identity_types.end();
+		const bool configured_identity =
+		    std::ranges::find(options_.identity_types, name) != options_.identity_types.end();
 		if (configured_value && configured_identity) {
 			return fail("configured as both a value and an identity type");
 		}
 
 		auto annotation_error = [&](const std::string &why) {
 			DiagnosticsEngine &diagnostics = context_->getDiagnostics();
-			diagnostics.Report(rd->getLocation(), diagnostics.getCustomDiagID(
-								  DiagnosticsEngine::Error, "%0"))
+			diagnostics.Report(rd->getLocation(),
+					   diagnostics.getCustomDiagID(DiagnosticsEngine::Error, "%0"))
 			    << ("class " + name + ": " + why);
 			return fail(why);
 		};
 
-		const std::string_view configured = configured_value	  ? "value"
-						    : configured_identity ? "identity"
-									  : "";
+		const std::string_view configured = configured_value ? "value" : configured_identity ? "identity" : "";
 		auto directives = directives_for(rd, name, configured);
 		if (!directives || ignored(*directives)) {
 			return fail("excluded by xport directives");
@@ -1135,8 +1094,7 @@ public:
 
 		const auto representation = directives->find({DirectiveKey::Representation, ""});
 		for (const auto &[site, directive] : *directives) {
-			if (site.first != DirectiveKey::Representation &&
-			    site.first != DirectiveKey::Ignore &&
+			if (site.first != DirectiveKey::Representation && site.first != DirectiveKey::Ignore &&
 			    site.first != DirectiveKey::Rename) {
 				return annotation_error(std::string(directive_name(site.first)) +
 							" does not apply to a record");
@@ -1151,8 +1109,7 @@ public:
 				    : spec != nullptr ? RepresentationSource::Config
 						      : RepresentationSource::Inferred;
 		auto reject_representation = [&](const std::string &why) {
-			return source != RepresentationSource::Inferred ? annotation_error(why)
-									: fail(why);
+			return source != RepresentationSource::Inferred ? annotation_error(why) : fail(why);
 		};
 
 		if (rd->isUnion()) {
@@ -1160,8 +1117,7 @@ public:
 		}
 
 		if (rd->getDescribedClassTemplate() != nullptr) {
-			return reject_representation(
-			    "template requires a configured instantiation");
+			return reject_representation("template requires a configured instantiation");
 		}
 
 		if (spec == nullptr && !explicit_identity && is_struct_like(rd, explicit_value)) {
@@ -1171,8 +1127,7 @@ public:
 
 			auto id = register_struct(rd, cxx, *parts, where, source);
 			if (id) {
-				out_.structs[static_cast<size_t>(
-						 out_.types[static_cast<size_t>(*id)].decl)]
+				out_.structs[static_cast<size_t>(out_.types[static_cast<size_t>(*id)].decl)]
 				    .exported_as = exported_name(*directives);
 				return id;
 			}
@@ -1192,8 +1147,8 @@ public:
 			return reject_representation(id.error());
 		}
 
-		out_.classes[static_cast<size_t>(out_.types[static_cast<size_t>(*id)].decl)]
-		    .exported_as = exported_name(*directives);
+		out_.classes[static_cast<size_t>(out_.types[static_cast<size_t>(*id)].decl)].exported_as =
+		    exported_name(*directives);
 
 		return id;
 	}
@@ -1209,8 +1164,8 @@ private:
 
 	static bool is_char(QualType t) {
 		const auto *builtin = t.getCanonicalType()->getAs<BuiltinType>();
-		return builtin != nullptr && (builtin->getKind() == BuiltinType::Char_S ||
-					      builtin->getKind() == BuiltinType::Char_U);
+		return builtin != nullptr &&
+		       (builtin->getKind() == BuiltinType::Char_S || builtin->getKind() == BuiltinType::Char_U);
 	}
 
 	static std::vector<QualType> template_types(const ClassTemplateSpecializationDecl *spec) {
@@ -1230,16 +1185,14 @@ private:
 		return out;
 	}
 
-	std::expected<int, std::string> lower_composite(const std::string &name,
-							const std::vector<QualType> &elements,
+	std::expected<int, std::string> lower_composite(const std::string &name, const std::vector<QualType> &elements,
 							const std::string &display) {
 		Type type;
 		type.display = display;
 		std::vector<std::string> spellings;
 		for (const QualType &element : elements) {
 			if (element.isConstQualified() || element.isVolatileQualified()) {
-				return std::unexpected("'" + display +
-						       "': a const element type is not supported");
+				return std::unexpected("'" + display + "': a const element type is not supported");
 			}
 
 			auto id = lower_value(element);
@@ -1278,10 +1231,9 @@ private:
 		return intern(std::move(type));
 	}
 
-	bool has_policy(QualType actual, const char *name, QualType element,
-			QualType mapped = {}) const {
-		const auto *policy = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
-		    actual.getCanonicalType()->getAsCXXRecordDecl());
+	bool has_policy(QualType actual, const char *name, QualType element, QualType mapped = {}) const {
+		const auto *policy =
+		    dyn_cast_or_null<ClassTemplateSpecializationDecl>(actual.getCanonicalType()->getAsCXXRecordDecl());
 		if (policy == nullptr || std_name(policy->getSpecializedTemplate()) != name) {
 			return false;
 		}
@@ -1302,8 +1254,7 @@ private:
 		}
 
 		const auto fields = template_types(pair);
-		return fields.size() == 2 &&
-		       context_->hasSameType(fields[0], element.withConst()) &&
+		return fields.size() == 2 && context_->hasSameType(fields[0], element.withConst()) &&
 		       context_->hasSameType(fields[1], mapped);
 	}
 
@@ -1314,8 +1265,7 @@ private:
 
 	std::string where_now() const {
 		const auto &c = context_signature_;
-		std::string out =
-		    (c.parameter == "return" ? "result" : "parameter '" + c.parameter + "'");
+		std::string out = (c.parameter == "return" ? "result" : "parameter '" + c.parameter + "'");
 		for (const std::string &segment : c.path) {
 			out += (&segment == &c.path.front() ? ", " : ".") + segment;
 		}
@@ -1335,8 +1285,7 @@ private:
 		site.parameter = c.parameter;
 		site.where = where_now();
 		contracts::FactSet stated;
-		if (const auto it = c.inline_callbacks.find(c.parameter + "#");
-		    it != c.inline_callbacks.end()) {
+		if (const auto it = c.inline_callbacks.find(c.parameter + "#"); it != c.inline_callbacks.end()) {
 			stated = it->second;
 		}
 
@@ -1369,10 +1318,8 @@ private:
 		if (c.self_index >= 0) {
 			const auto i = static_cast<size_t>(c.self_index);
 			site.next_is_integer = i < c.next_is_integer.size() && c.next_is_integer[i];
-			const bool inside_callable =
-			    std::ranges::any_of(c.path, [](const std::string &s) {
-				    return s == "result" || s.starts_with("arg");
-			    });
+			const bool inside_callable = std::ranges::any_of(
+			    c.path, [](const std::string &s) { return s == "result" || s.starts_with("arg"); });
 
 			if (i < c.evidence.size() && !inside_callable) {
 				site.evidence = c.evidence[i];
@@ -1387,9 +1334,8 @@ private:
 		const QualType pointee = pointer->getPointeeType();
 		const std::string written = pointer.getAsString(policy());
 		if (!c.active) {
-			return std::unexpected(
-			    "'" + written +
-			    "': a pointer needs a function signature to carry its contract");
+			return std::unexpected("'" + written +
+					       "': a pointer needs a function signature to carry its contract");
 		}
 
 		if (pointee.isVolatileQualified() || pointee->isFunctionType()) {
@@ -1403,8 +1349,7 @@ private:
 
 		const Type &item = out_.types[static_cast<size_t>(*id)];
 		const bool collection = item.kind == Kind::Array || item.kind == Kind::Accessor;
-		if ((collection &&
-		     (contains_view(*id) || contains_pointer(*id) || item.container == "span")) ||
+		if ((collection && (contains_view(*id) || contains_pointer(*id) || item.container == "span")) ||
 		    (!collection && item.kind != Kind::Scalar && item.kind != Kind::String &&
 		     item.kind != Kind::Enum)) {
 			return std::unexpected("'" + written +
@@ -1420,8 +1365,7 @@ private:
 
 		const std::string path = join(c.path, ".");
 		PointerFacts stated;
-		if (auto it = c.inline_facts.find(c.parameter + "#" + path);
-		    it != c.inline_facts.end()) {
+		if (auto it = c.inline_facts.find(c.parameter + "#" + path); it != c.inline_facts.end()) {
 			stated = it->second;
 		}
 
@@ -1436,8 +1380,7 @@ private:
 		if (path.empty() && c.directives != nullptr) {
 			const std::string target = c.parameter == "return" ? "" : c.parameter;
 			for (auto key : {DirectiveKey::Nullable, DirectiveKey::Mutability}) {
-				if (auto at = c.directives->find({key, target});
-				    at != c.directives->end()) {
+				if (auto at = c.directives->find({key, target}); at != c.directives->end()) {
 					const auto &d = at->second;
 					source = std::max(source, d.by);
 					if (key == DirectiveKey::Nullable) {
@@ -1449,10 +1392,8 @@ private:
 			}
 		}
 
-		auto indirection =
-		    pointer_contracts_.resolve_pointer(site, stated, directives, source);
-		if (!indirection && !directives.empty() &&
-		    !indirection.error().contains("missing pointer fact")) {
+		auto indirection = pointer_contracts_.resolve_pointer(site, stated, directives, source);
+		if (!indirection && !directives.empty() && !indirection.error().contains("missing pointer fact")) {
 			return std::unexpected("xport directive: " + indirection.error());
 		}
 
@@ -1461,12 +1402,11 @@ private:
 		}
 
 		if (collection && indirection->extent != ExtentKind::One) {
-			return std::unexpected(where_now() +
-					       ": pointers to collections require extent:one");
+			return std::unexpected(where_now() + ": pointers to collections require extent:one");
 		}
 
-		indirection->has_receiver = indirection->extent == ExtentKind::FromParam &&
-					    site.function == FunctionClass::Method;
+		indirection->has_receiver =
+		    indirection->extent == ExtentKind::FromParam && site.function == FunctionClass::Method;
 		Type type;
 		type.kind = Kind::Pointer;
 		type.indirection = std::move(*indirection);
@@ -1482,44 +1422,38 @@ private:
 
 	enum class HandleVector { Unsupported, SharedOnly, Snapshot, Borrowed };
 
-	std::expected<int, std::string>
-	lower_collection(const std::string &container, const ClassTemplateSpecializationDecl *spec,
-			 const std::vector<QualType> &elements, const std::string &display,
-			 HandleVector handle_vector) {
+	std::expected<int, std::string> lower_collection(const std::string &container,
+							 const ClassTemplateSpecializationDecl *spec,
+							 const std::vector<QualType> &elements,
+							 const std::string &display, HandleVector handle_vector) {
 		const bool map = container == "map" || container == "unordered_map";
 		const bool span = container == "span";
 		std::string native_hash;
 		bool standard = true;
 
 		if (container == "map") {
-			standard =
-			    has_policy(elements[2], "std::less", elements[0]) &&
-			    has_policy(elements[3], "std::allocator", elements[0], elements[1]);
+			standard = has_policy(elements[2], "std::less", elements[0]) &&
+				   has_policy(elements[3], "std::allocator", elements[0], elements[1]);
 		} else if (container == "set") {
 			standard = has_policy(elements[1], "std::less", elements[0]) &&
 				   has_policy(elements[2], "std::allocator", elements[0]);
 		} else if (container == "unordered_map") {
-			standard =
-			    has_policy(elements[3], "std::equal_to", elements[0]) &&
-			    has_policy(elements[4], "std::allocator", elements[0], elements[1]);
+			standard = has_policy(elements[3], "std::equal_to", elements[0]) &&
+				   has_policy(elements[4], "std::allocator", elements[0], elements[1]);
 			if (standard && !has_policy(elements[2], "std::hash", elements[0])) {
-				const auto *hash =
-				    elements[2].getCanonicalType()->getAsCXXRecordDecl();
-				const auto *definition =
-				    hash == nullptr ? nullptr : hash->getDefinition();
+				const auto *hash = elements[2].getCanonicalType()->getAsCXXRecordDecl();
+				const auto *definition = hash == nullptr ? nullptr : hash->getDefinition();
 				// The ABI carries entries only. Reconstruct policies that have no
 				// state to preserve and can be constructed without arguments.
 				standard = definition != nullptr && has_public_access(definition) &&
-					   name_parts(definition).has_value() &&
-					   definition->isEmpty() &&
+					   name_parts(definition).has_value() && definition->isEmpty() &&
 					   definition->getNumBases() == 0 &&
 					   !definition->hasUserDeclaredConstructor() &&
 					   definition->hasSimpleDestructor();
 				if (standard) {
 					PrintingPolicy qualified = policy();
 					qualified.FullyQualifiedName = true;
-					native_hash =
-					    elements[2].getCanonicalType().getAsString(qualified);
+					native_hash = elements[2].getCanonicalType().getAsString(qualified);
 				}
 			}
 		} else if (container != "array" && !span) {
@@ -1527,21 +1461,18 @@ private:
 		}
 
 		if (!standard) {
-			return std::unexpected(
-			    "'" + display +
-			    "': custom collection allocators and policies are unsupported");
+			return std::unexpected("'" + display +
+					       "': custom collection allocators and policies are unsupported");
 		}
 
 		Type type;
-		type.kind = map || container == "set" || container == "list" || container == "deque"
-				? Kind::Accessor
-				: Kind::Array;
+		type.kind = map || container == "set" || container == "list" || container == "deque" ? Kind::Accessor
+												     : Kind::Array;
 		type.display = display;
 		type.container = container;
 		type.const_element = span && elements[0].isConstQualified();
 
-		if (elements[0].isVolatileQualified() ||
-		    (!span && elements[0].isConstQualified())) {
+		if (elements[0].isVolatileQualified() || (!span && elements[0].isConstQualified())) {
 			return std::unexpected("'" + display + "': unsupported element qualifiers");
 		}
 
@@ -1558,13 +1489,11 @@ private:
 			bool bad_deleter = false;
 			const auto smart = smart_pointer(item_type, bad_deleter);
 			if (handle_vector == HandleVector::Borrowed && !smart) {
-				const QualType object = item_type->isPointerType()
-							    ? item_type->getPointeeType()
-							    : item_type;
+				const QualType object =
+				    item_type->isPointerType() ? item_type->getPointeeType() : item_type;
 				if (object->isRecordType() && !object.hasQualifiers()) {
 					auto id = lower_value_inner(object);
-					if (id && out_.types[static_cast<size_t>(*id)].kind ==
-						      Kind::Class) {
+					if (id && out_.types[static_cast<size_t>(*id)].kind == Kind::Class) {
 						type.borrowed_vector = true;
 						type.contract_key = "borrowed-vector";
 						if (!item_type->isPointerType()) {
@@ -1579,22 +1508,17 @@ private:
 				}
 			}
 
-			if (!smart || smart->first != Form::SharedPtr ||
-			    smart->second.hasQualifiers()) {
+			if (!smart || smart->first != Form::SharedPtr || smart->second.hasQualifiers()) {
 				if (handle_vector == HandleVector::Borrowed) {
-					return std::unexpected(
-					    "a receiver-owned vector requires class elements");
+					return std::unexpected("a receiver-owned vector requires class elements");
 				}
 
-				if (handle_vector == HandleVector::Snapshot &&
-				    item_type->isRecordType()) {
+				if (handle_vector == HandleVector::Snapshot && item_type->isRecordType()) {
 					auto value = lower_value_inner(item_type);
 					if (value) {
-						const auto &item =
-						    out_.types[static_cast<size_t>(*value)];
+						const auto &item = out_.types[static_cast<size_t>(*value)];
 						if (item.kind == Kind::Class &&
-						    out_.classes[static_cast<size_t>(item.decl)]
-							.copyable) {
+						    out_.classes[static_cast<size_t>(item.decl)].copyable) {
 							return value;
 						}
 					}
@@ -1610,8 +1534,7 @@ private:
 
 			Type shared = out_.types[static_cast<size_t>(*pointee)];
 			if (shared.kind != Kind::Class) {
-				return std::unexpected(
-				    "a shared pointer collection must contain class handles");
+				return std::unexpected("a shared pointer collection must contain class handles");
 			}
 
 			if (handle_vector == HandleVector::Borrowed) {
@@ -1632,8 +1555,7 @@ private:
 
 		const Type &item = out_.types[static_cast<size_t>(*element)];
 		if (span && (item.kind != Kind::Scalar || item.dtype == Dtype::Bool)) {
-			return std::unexpected("'" + display +
-					       "': span requires a non-boolean scalar element");
+			return std::unexpected("'" + display + "': span requires a non-boolean scalar element");
 		}
 
 		if (item.kind == Kind::Class) {
@@ -1662,9 +1584,8 @@ private:
 			if (!span || !extent.isAllOnes()) {
 				// GDecl integers are signed OCaml ints.
 				if (extent.getActiveBits() > 62) {
-					return std::unexpected(
-					    "'" + display +
-					    "': extent exceeds the GAD integer range");
+					return std::unexpected("'" + display +
+							       "': extent exceeds the GAD integer range");
 				}
 
 				type.extent = extent.getZExtValue();
@@ -1679,12 +1600,10 @@ private:
 	bool callback_result_has_view(int id) const {
 		const Type &type = out_.types[static_cast<size_t>(id)];
 		return type.view || type.container == "span" ||
-		       std::ranges::any_of(
-			   type.args, [&](int child) { return callback_result_has_view(child); });
+		       std::ranges::any_of(type.args, [&](int child) { return callback_result_has_view(child); });
 	}
 
-	static void collect_pointers(const std::vector<Type> &types, int id,
-				     std::vector<const Type *> &out) {
+	static void collect_pointers(const std::vector<Type> &types, int id, std::vector<const Type *> &out) {
 		const Type &t = types[static_cast<size_t>(id)];
 		if (t.kind == Kind::Pointer) {
 			out.push_back(&t);
@@ -1743,8 +1662,7 @@ private:
 		}
 
 		Type handle = out_.types[static_cast<size_t>(*id)];
-		handle.callback_handle =
-		    pointer ? CallbackHandleForm::Pointer : CallbackHandleForm::Reference;
+		handle.callback_handle = pointer ? CallbackHandleForm::Pointer : CallbackHandleForm::Reference;
 		handle.const_element = target.isConstQualified();
 		handle.cxx += target.isConstQualified() ? " const" : "";
 		handle.cxx += pointer ? " *" : " &";
@@ -1783,8 +1701,7 @@ private:
 		}
 
 		if (object.isVolatileQualified() || *parent >= signature->getNumParams()) {
-			return std::unexpected(
-			    "invalid parent or volatile pointee for borrowed callback result");
+			return std::unexpected("invalid parent or volatile pointee for borrowed callback result");
 		}
 
 		const QualType parameter = signature->getParamType(static_cast<unsigned>(*parent));
@@ -1795,8 +1712,7 @@ private:
 
 		auto owner = lower_value_inner(parameter->getPointeeType().getUnqualifiedType());
 		if (!owner || out_.types[static_cast<size_t>(*owner)].kind != Kind::Class) {
-			return std::unexpected(
-			    "a borrowed callback result needs a class handle as parent");
+			return std::unexpected("a borrowed callback result needs a class handle as parent");
 		}
 
 		Type handle = out_.types[static_cast<size_t>(*id)];
@@ -1809,8 +1725,7 @@ private:
 		return intern(std::move(handle));
 	}
 
-	std::optional<std::expected<int, std::string>>
-	lower_callback_class_result(QualType result) {
+	std::optional<std::expected<int, std::string>> lower_callback_class_result(QualType result) {
 		if (!result->isRecordType()) {
 			return std::nullopt;
 		}
@@ -1818,8 +1733,7 @@ private:
 		bool bad_deleter = false;
 		const auto smart = smart_pointer(result, bad_deleter);
 		const QualType target = smart ? smart->second : result;
-		if (bad_deleter || target.hasQualifiers() ||
-		    (smart && smart->first == Form::WeakPtr)) {
+		if (bad_deleter || target.hasQualifiers() || (smart && smart->first == Form::WeakPtr)) {
 			return std::unexpected("unsupported callback result ownership");
 		}
 
@@ -1831,8 +1745,7 @@ private:
 		Type handle = out_.types[static_cast<size_t>(*id)];
 		if (!smart) {
 			if (!out_.classes[static_cast<size_t>(handle.decl)].copyable) {
-				return std::unexpected(
-				    "a class returned by value from a callback must be copyable");
+				return std::unexpected("a class returned by value from a callback must be copyable");
 			}
 
 			handle.callback_handle = CallbackHandleForm::Value;
@@ -1870,11 +1783,9 @@ private:
 		bool bad_deleter = false;
 		const auto smart = smart_pointer(target, bad_deleter);
 		std::expected<int, std::string> id = [&]() -> std::expected<int, std::string> {
-			if (smart && smart->first == Form::SharedPtr &&
-			    !smart->second.hasQualifiers()) {
+			if (smart && smart->first == Form::SharedPtr && !smart->second.hasQualifiers()) {
 				auto child = lower_value_inner(smart->second);
-				if (child &&
-				    out_.types[static_cast<size_t>(*child)].kind == Kind::Class) {
+				if (child && out_.types[static_cast<size_t>(*child)].kind == Kind::Class) {
 					return shared_handle_value(*child);
 				}
 			}
@@ -1886,8 +1797,7 @@ private:
 		}
 
 		if (contains_view(*id) || contains_pointer(*id)) {
-			return std::unexpected(
-			    "a mutable callback reference needs a self-contained value");
+			return std::unexpected("a mutable callback reference needs a self-contained value");
 		}
 
 		const Type &item = out_.types[static_cast<size_t>(*id)];
@@ -1898,14 +1808,12 @@ private:
 		ref.args = {*id};
 		ref.callback_inout = true;
 		ref.indirection.writable = true;
-		ref.indirection.why =
-		    "callback reference copies changes back before the invocation returns";
+		ref.indirection.why = "callback reference copies changes back before the invocation returns";
 		ref.contract_key = "callback-inout";
 		return intern(std::move(ref));
 	}
 
-	std::expected<int, std::string> lower_callback(const FunctionProtoType *signature,
-						       const std::string &display) {
+	std::expected<int, std::string> lower_callback(const FunctionProtoType *signature, const std::string &display) {
 		if (signature == nullptr || signature->isVariadic()) {
 			return std::unexpected("unsupported callback signature");
 		}
@@ -1923,15 +1831,13 @@ private:
 			} else if (auto handle = lower_callback_class_result(result)) {
 				return_type = std::move(*handle);
 			} else {
-				return_type = result->isPointerType() ? lower_pointer(result)
-								      : lower_value(result);
+				return_type = result->isPointerType() ? lower_pointer(result) : lower_value(result);
 			}
 		}
 
 		if (!return_type || callback_result_has_view(*return_type)) {
-			return std::unexpected(
-			    "a callback result must be void or a self-contained value" +
-			    (return_type ? "" : ": " + return_type.error()));
+			return std::unexpected("a callback result must be void or a self-contained value" +
+					       (return_type ? "" : ": " + return_type.error()));
 		}
 
 		callback.args.push_back(*return_type);
@@ -1941,33 +1847,27 @@ private:
 			// The consumer's callable result is read by the provider after the
 			// callable returns, so what it points at must be held by the callable or
 			// live forever; a call has no end the callable can see.
-			if (consumer_implements &&
-			    pointer->indirection.lifetime == Lifetime::Call) {
-				return std::unexpected(
-				    where_now() +
-				    ", callback result: lifetime:call is not possible: the result "
-				    "is read after the callback returns, so use lifetime:object "
-				    "(held by the callable) or lifetime:program");
+			if (consumer_implements && pointer->indirection.lifetime == Lifetime::Call) {
+				return std::unexpected(where_now() +
+						       ", callback result: lifetime:call is not possible: the result "
+						       "is read after the callback returns, so use lifetime:object "
+						       "(held by the callable) or lifetime:program");
 			}
 		}
 
 		size_t index = 0;
 		for (QualType param : signature->param_types()) {
-			PathStep step(context_signature_, "arg" + std::to_string(index++),
-				      !consumer_implements);
+			PathStep step(context_signature_, "arg" + std::to_string(index++), !consumer_implements);
 			QualType value = param.getNonReferenceType();
-			const bool reference =
-			    param->isLValueReferenceType() && value.isConstQualified();
+			const bool reference = param->isLValueReferenceType() && value.isConstQualified();
 			std::expected<int, std::string> id;
 			if (auto handle = lower_callback_handle(param)) {
 				if (!*handle) {
-					return std::unexpected("callback parameter: " +
-							       handle->error());
+					return std::unexpected("callback parameter: " + handle->error());
 				}
 
 				callback.args.push_back(**handle);
-				callback.callback_params.push_back(
-				    out_.types[static_cast<size_t>(**handle)].cxx);
+				callback.callback_params.push_back(out_.types[static_cast<size_t>(**handle)].cxx);
 				continue;
 			}
 
@@ -1989,45 +1889,37 @@ private:
 			std::vector<const Type *> inner;
 			collect_pointers(out_.types, *id, inner);
 			for (const Type *pointer : inner) {
-				if (!consumer_implements &&
-				    pointer->indirection.lifetime != Lifetime::Call) {
-					return std::unexpected(
-					    where_now() +
-					    ": a returned callable's arguments live only for each "
-					    "invocation, so their lifetime must be call");
+				if (!consumer_implements && pointer->indirection.lifetime != Lifetime::Call) {
+					return std::unexpected(where_now() +
+							       ": a returned callable's arguments live only for each "
+							       "invocation, so their lifetime must be call");
 				}
 			}
 
 			callback.args.push_back(*id);
 			const auto &native = out_.types[static_cast<size_t>(*id)].cxx;
-			callback.callback_params.push_back(reference ? native + " const &"
-								     : native);
+			callback.callback_params.push_back(reference ? native + " const &" : native);
 		}
 
-		callback.cxx = "std::function<" +
-			       out_.types[static_cast<size_t>(*return_type)].cxx + "(" +
+		callback.cxx = "std::function<" + out_.types[static_cast<size_t>(*return_type)].cxx + "(" +
 			       join(callback.callback_params, ", ") + ")>";
 		for (int arg : callback.args) {
-			callback.contract_key +=
-			    out_.types[static_cast<size_t>(arg)].contract_key + ",";
-			callback.retained_pointees |=
-			    out_.types[static_cast<size_t>(arg)].retained_pointees;
+			callback.contract_key += out_.types[static_cast<size_t>(arg)].contract_key + ",";
+			callback.retained_pointees |= out_.types[static_cast<size_t>(arg)].retained_pointees;
 		}
 
 		return intern(std::move(callback));
 	}
 
-	std::expected<int, std::string>
-	lower_value_inner(QualType t, HandleVector handle_vector = HandleVector::Unsupported) {
+	std::expected<int, std::string> lower_value_inner(QualType t,
+							  HandleVector handle_vector = HandleVector::Unsupported) {
 		const QualType canonical = t.getCanonicalType().getUnqualifiedType();
 		const std::string written = t.getAsString(policy());
 		if (canonical->isReferenceType() || canonical->isPointerType()) {
-			return std::unexpected("'" + written +
-					       "': a reference or pointer is not a value here");
+			return std::unexpected("'" + written + "': a reference or pointer is not a value here");
 		}
 
-		if (const auto *enum_decl =
-			dyn_cast_or_null<clang::EnumDecl>(canonical->getAsTagDecl())) {
+		if (const auto *enum_decl = dyn_cast_or_null<clang::EnumDecl>(canonical->getAsTagDecl())) {
 			return register_enum(enum_decl);
 		}
 
@@ -2036,8 +1928,7 @@ private:
 			    spec != nullptr && sm().isInSystemHeader(rd->getLocation())) {
 				const std::string name = std_name(spec->getSpecializedTemplate());
 				const auto elements = template_types(spec);
-				if (name == "std::basic_string" && elements.size() >= 1 &&
-				    is_char(elements[0])) {
+				if (name == "std::basic_string" && elements.size() >= 1 && is_char(elements[0])) {
 					Type type;
 					type.kind = Kind::String;
 					type.cxx = "std::string";
@@ -2045,8 +1936,7 @@ private:
 					return intern(std::move(type));
 				}
 
-				if (name == "std::basic_string_view" && elements.size() >= 1 &&
-				    is_char(elements[0])) {
+				if (name == "std::basic_string_view" && elements.size() >= 1 && is_char(elements[0])) {
 					Type type;
 					type.kind = Kind::String;
 					type.cxx = "std::string_view";
@@ -2063,37 +1953,30 @@ private:
 					return lower_composite("variant", elements, written);
 				}
 
-				if ((name == "std::pair" && elements.size() == 2) ||
-				    name == "std::tuple") {
-					return lower_composite(name == "std::pair" ? "pair"
-										   : "tuple",
-							       elements, written);
+				if ((name == "std::pair" && elements.size() == 2) || name == "std::tuple") {
+					return lower_composite(name == "std::pair" ? "pair" : "tuple", elements,
+							       written);
 				}
 
-				if (name == "std::vector" || name == "std::array" ||
-				    name == "std::span" || name == "std::map" ||
-				    name == "std::unordered_map" || name == "std::list" ||
+				if (name == "std::vector" || name == "std::array" || name == "std::span" ||
+				    name == "std::map" || name == "std::unordered_map" || name == "std::list" ||
 				    name == "std::deque" || name == "std::set") {
-					return lower_collection(name.substr(5), spec, elements,
-								written, handle_vector);
+					return lower_collection(name.substr(5), spec, elements, written, handle_vector);
 				}
 
 				if (name == "std::function") {
 					return lower_callback(
-					    elements.empty()
-						? nullptr
-						: elements.front()->getAs<FunctionProtoType>(),
+					    elements.empty() ? nullptr : elements.front()->getAs<FunctionProtoType>(),
 					    written);
 				}
 
-				return std::unexpected("'" + written + "': the standard type " +
-						       name + " is not supported");
+				return std::unexpected("'" + written + "': the standard type " + name +
+						       " is not supported");
 			}
 
 			if (sm().isInSystemHeader(rd->getLocation())) {
-				return std::unexpected(
-				    "'" + written +
-				    "' is a standard library type that is not supported");
+				return std::unexpected("'" + written +
+						       "' is a standard library type that is not supported");
 			}
 
 			auto id = register_record(rd);
@@ -2137,11 +2020,9 @@ private:
 		return id;
 	}
 
-	std::optional<std::pair<Form, QualType>> smart_pointer(QualType t,
-							       bool &unsupported_deleter) const {
+	std::optional<std::pair<Form, QualType>> smart_pointer(QualType t, bool &unsupported_deleter) const {
 		const CXXRecordDecl *rd = t.getCanonicalType()->getAsCXXRecordDecl();
-		const auto *spec =
-		    rd != nullptr ? dyn_cast<ClassTemplateSpecializationDecl>(rd) : nullptr;
+		const auto *spec = rd != nullptr ? dyn_cast<ClassTemplateSpecializationDecl>(rd) : nullptr;
 		if (spec == nullptr || !sm().isInSystemHeader(rd->getLocation())) {
 			return std::nullopt;
 		}
@@ -2151,10 +2032,9 @@ private:
 		if (name == "std::unique_ptr" && !elements.empty()) {
 			if (elements.size() > 1) {
 				const CXXRecordDecl *deleter = elements[1]->getAsCXXRecordDecl();
-				if (deleter == nullptr ||
-				    !isa<ClassTemplateSpecializationDecl>(deleter) ||
-				    std_name(cast<ClassTemplateSpecializationDecl>(deleter)
-						 ->getSpecializedTemplate()) !=
+				if (deleter == nullptr || !isa<ClassTemplateSpecializationDecl>(deleter) ||
+				    std_name(
+					cast<ClassTemplateSpecializationDecl>(deleter)->getSpecializedTemplate()) !=
 					"std::default_delete") {
 					unsupported_deleter = true;
 				}
@@ -2181,8 +2061,7 @@ public:
 		QualType base = t;
 		Form form = Form::Value;
 		if (t->isRValueReferenceType()) {
-			return std::unexpected("'" + use.display +
-					       "': rvalue references are not supported");
+			return std::unexpected("'" + use.display + "': rvalue references are not supported");
 		}
 
 		if (t->isLValueReferenceType()) {
@@ -2191,9 +2070,8 @@ public:
 		} else if (t->isPointerType()) {
 			base = t->getPointeeType();
 			if (base->isFunctionType()) {
-				return std::unexpected(
-				    "'" + use.display +
-				    "': raw function pointers do not carry callback userdata");
+				return std::unexpected("'" + use.display +
+						       "': raw function pointers do not carry callback userdata");
 			}
 
 			form = base.isConstQualified() ? Form::ConstPointer : Form::Pointer;
@@ -2209,15 +2087,13 @@ public:
 		bool bad_deleter = false;
 		if (auto smart = smart_pointer(base, bad_deleter)) {
 			if (bad_deleter) {
-				return std::unexpected(
-				    "'" + use.display +
-				    "': a unique_ptr with a custom deleter is not supported");
+				return std::unexpected("'" + use.display +
+						       "': a unique_ptr with a custom deleter is not supported");
 			}
 
 			if (smart->second.isVolatileQualified()) {
-				return std::unexpected(
-				    "'" + use.display +
-				    "': volatile smart-pointer pointees are unsupported");
+				return std::unexpected("'" + use.display +
+						       "': volatile smart-pointer pointees are unsupported");
 			}
 
 			const bool by_value = form == Form::Value;
@@ -2225,29 +2101,24 @@ public:
 			// Copy the control block from a returned reference. For input, a
 			// non-const reference could reassign the caller's smart pointer.
 			bool input_copy = false;
-			if (!result && form == Form::LRef &&
-			    context_signature_.directives != nullptr) {
+			if (!result && form == Form::LRef && context_signature_.directives != nullptr) {
 				const auto &directives = *context_signature_.directives;
-				const auto direction = directives.find(
-				    {DirectiveKey::Dir, context_signature_.parameter});
-				input_copy = direction != directives.end() &&
-					     direction->second.value == "in";
+				const auto direction =
+				    directives.find({DirectiveKey::Dir, context_signature_.parameter});
+				input_copy = direction != directives.end() && direction->second.value == "in";
 			}
 
 			const bool copy_reference =
-			    copyable && (form == Form::ConstLRef ||
-					 (form == Form::LRef && (result || input_copy)));
-			const bool shared_inout = !result && form == Form::LRef &&
-						  smart->first == Form::SharedPtr &&
+			    copyable && (form == Form::ConstLRef || (form == Form::LRef && (result || input_copy)));
+			const bool shared_inout = !result && form == Form::LRef && smart->first == Form::SharedPtr &&
 						  !smart->second.hasQualifiers() && !input_copy;
 			if (!by_value && !copy_reference && !shared_inout) {
-				return std::unexpected(
-				    "'" + use.display +
-				    (copyable && form == Form::LRef
-					 ? "': a mutable smart-pointer reference needs dir=in to "
-					   "pass "
-					   "a copy without write-back"
-					 : "': this smart-pointer form must be passed by value"));
+				return std::unexpected("'" + use.display +
+						       (copyable && form == Form::LRef
+							    ? "': a mutable smart-pointer reference needs dir=in to "
+							      "pass "
+							      "a copy without write-back"
+							    : "': this smart-pointer form must be passed by value"));
 			}
 
 			auto pointee = lower_value_inner(smart->second.getUnqualifiedType());
@@ -2257,9 +2128,8 @@ public:
 
 			const Type &item = out_.types[static_cast<size_t>(*pointee)];
 			if (smart->first == Form::SharedPtr && smart->second.isConstQualified() &&
-			    (item.kind == Kind::Array || item.kind == Kind::Accessor) &&
-			    !contains_view(*pointee) && !contains_pointer(*pointee) &&
-			    item.container != "span") {
+			    (item.kind == Kind::Array || item.kind == Kind::Accessor) && !contains_view(*pointee) &&
+			    !contains_pointer(*pointee) && item.container != "span") {
 				Type optional;
 				optional.kind = Kind::Optional;
 				optional.container = "shared_const_collection";
@@ -2272,10 +2142,9 @@ public:
 			}
 
 			if (smart->second.isConstQualified() || item.kind != Kind::Class) {
-				return std::unexpected(
-				    "'" + use.display +
-				    "': a smart pointer must own a mutable class or "
-				    "share a const collection");
+				return std::unexpected("'" + use.display +
+						       "': a smart pointer must own a mutable class or "
+						       "share a const collection");
 			}
 
 			if (shared_inout) {
@@ -2291,10 +2160,8 @@ public:
 
 		const auto *directives = context_signature_.directives;
 		const auto borrow = [&] {
-			if (!result || context_signature_.function != FunctionClass::Method ||
-			    directives == nullptr ||
-			    (form != Form::LRef && form != Form::ConstLRef &&
-			     form != Form::Value)) {
+			if (!result || context_signature_.function != FunctionClass::Method || directives == nullptr ||
+			    (form != Form::LRef && form != Form::ConstLRef && form != Form::Value)) {
 				return false;
 			}
 
@@ -2303,8 +2170,7 @@ public:
 		}();
 		const HandleVector handle_vector =
 		    borrow ? HandleVector::Borrowed
-		    : form == Form::Value || form == Form::ConstLRef ||
-			    (!result && form == Form::LRef)
+		    : form == Form::Value || form == Form::ConstLRef || (!result && form == Form::LRef)
 			? HandleVector::Snapshot
 		    : (result && form == Form::LRef) ? HandleVector::SharedOnly
 						     : HandleVector::Unsupported;
@@ -2313,14 +2179,13 @@ public:
 			return std::unexpected(id.error());
 		}
 
-		if (out_.types[static_cast<size_t>(*id)].container == "span" &&
-		    form != Form::Value && form != Form::ConstLRef) {
-			return std::unexpected("'" + use.display +
-					       "': pass a span by value or const reference");
+		if (out_.types[static_cast<size_t>(*id)].container == "span" && form != Form::Value &&
+		    form != Form::ConstLRef) {
+			return std::unexpected("'" + use.display + "': pass a span by value or const reference");
 		}
 
-		if (out_.types[static_cast<size_t>(*id)].kind == Kind::Callback &&
-		    form != Form::Value && form != Form::ConstLRef) {
+		if (out_.types[static_cast<size_t>(*id)].kind == Kind::Callback && form != Form::Value &&
+		    form != Form::ConstLRef) {
 			return std::unexpected("pass a callback by value or const reference");
 		}
 
@@ -2339,8 +2204,7 @@ public:
 		if (borrow && form == Form::Value) {
 			const auto &type = out_.types[static_cast<size_t>(*id)];
 			if (type.borrowed_vector &&
-			    out_.types[static_cast<size_t>(type.args[0])].container !=
-				"shared_ptr") {
+			    out_.types[static_cast<size_t>(type.args[0])].container != "shared_ptr") {
 				return std::unexpected("a borrowed vector returned by value needs "
 						       "shared-pointer elements");
 			}
@@ -2363,14 +2227,12 @@ public:
 	}
 
 private:
-
 	std::vector<Thrown> thrown_types(const FunctionDecl *fd) {
 		const auto *prototype = fd->getType()->getAs<FunctionProtoType>();
 		ThrowFinder finder;
 		if (prototype != nullptr) {
 			for (QualType type : prototype->exceptions()) {
-				finder.thrown.push_back(
-				    type.getNonReferenceType().getUnqualifiedType());
+				finder.thrown.push_back(type.getNonReferenceType().getUnqualifiedType());
 			}
 		}
 
@@ -2383,8 +2245,7 @@ private:
 		std::set<std::string> seen;
 		for (const QualType &type : finder.thrown) {
 			const auto *rd = type->getAsCXXRecordDecl();
-			if (rd == nullptr || !is_standard_exception(rd) ||
-			    !externally_nameable(rd)) {
+			if (rd == nullptr || !is_standard_exception(rd) || !externally_nameable(rd)) {
 				continue;
 			}
 
@@ -2400,8 +2261,7 @@ private:
 			}
 		}
 
-		std::ranges::stable_sort(
-		    found, [](const auto &a, const auto &b) { return a.first > b.first; });
+		std::ranges::stable_sort(found, [](const auto &a, const auto &b) { return a.first > b.first; });
 		std::vector<Thrown> out;
 		for (auto &entry : found) {
 			out.push_back(std::move(entry.second));
@@ -2413,10 +2273,9 @@ private:
 	std::expected<void, std::string> lower_signature(const FunctionDecl *fd, Function &f,
 							 const Directives &directives) {
 		const auto *method = dyn_cast<CXXMethodDecl>(fd);
-		const bool member =
-		    method != nullptr && !method->isStatic() && !isa<CXXConstructorDecl>(method);
-		if (member && (method->isVolatile() || method->getRefQualifier() == RQ_RValue ||
-			       method->isConsteval())) {
+		const bool member = method != nullptr && !method->isStatic() && !isa<CXXConstructorDecl>(method);
+		if (member &&
+		    (method->isVolatile() || method->getRefQualifier() == RQ_RValue || method->isConsteval())) {
 			return std::unexpected("a volatile, rvalue-qualified or consteval method");
 		}
 
@@ -2425,16 +2284,13 @@ private:
 		std::vector<std::string> native_params;
 		for (const ParmVarDecl *param : fd->parameters()) {
 			native_params.push_back(
-			    param->getType().getCanonicalType().getUnqualifiedType().getAsString(
-				signature_policy));
+			    param->getType().getCanonicalType().getUnqualifiedType().getAsString(signature_policy));
 		}
 
 		if (!isa<CXXConstructorDecl>(fd)) {
-			const std::string owner =
-			    member ? out_.classes[static_cast<size_t>(f.owner)].cxx + "::" : "";
-			f.pointer_type =
-			    fd->getReturnType().getCanonicalType().getAsString(signature_policy) +
-			    " (" + owner + "*)(" + join(native_params, ", ") + ")";
+			const std::string owner = member ? out_.classes[static_cast<size_t>(f.owner)].cxx + "::" : "";
+			f.pointer_type = fd->getReturnType().getCanonicalType().getAsString(signature_policy) + " (" +
+					 owner + "*)(" + join(native_params, ", ") + ")";
 			if (member && method->isConst()) {
 				f.pointer_type += " const";
 			}
@@ -2449,8 +2305,7 @@ private:
 			return directive != directives.end() && directive->second.value == "true";
 		};
 		if (requests_nullable("") &&
-		    fd->getReturnType()->getNullability() ==
-			std::optional<NullabilityKind>(NullabilityKind::NonNull)) {
+		    fd->getReturnType()->getNullability() == std::optional<NullabilityKind>(NullabilityKind::NonNull)) {
 			return std::unexpected("xport directive: nullable=true contradicts the "
 					       "non-null result declaration");
 		}
@@ -2468,14 +2323,11 @@ private:
 		signature.scope = f.scope;
 		for (unsigned i = 0; i < fd->getNumParams(); i++) {
 			const std::string written = fd->getParamDecl(i)->getNameAsString();
-			signature.parameters.push_back(written.empty() ? "arg" + std::to_string(i)
-								       : written);
+			signature.parameters.push_back(written.empty() ? "arg" + std::to_string(i) : written);
 			signature.evidence.push_back(evidence_of(*context_, fd, i));
-			if (requests_nullable(signature.parameters.back()) &&
-			    signature.evidence.back().nonnull) {
-				return std::unexpected(
-				    "xport directive: nullable." + signature.parameters.back() +
-				    "=true contradicts the non-null parameter declaration");
+			if (requests_nullable(signature.parameters.back()) && signature.evidence.back().nonnull) {
+				return std::unexpected("xport directive: nullable." + signature.parameters.back() +
+						       "=true contradicts the non-null parameter declaration");
 			}
 
 			const bool integer = i + 1 < fd->getNumParams() &&
@@ -2497,27 +2349,22 @@ private:
 
 		signature.inline_callbacks = std::move(*callbacks_on_function);
 		for (unsigned i = 0; i < fd->getNumParams(); i++) {
-			auto on_parameter =
-			    pointer_annotations(fd->getParamDecl(i), false, *context_);
+			auto on_parameter = pointer_annotations(fd->getParamDecl(i), false, *context_);
 			if (!on_parameter) {
 				return std::unexpected(on_parameter.error());
 			}
 
 			for (auto &[key, facts] : *on_parameter) {
-				signature.inline_facts[signature.parameters[i] + key].overlay(
-				    facts);
+				signature.inline_facts[signature.parameters[i] + key].overlay(facts);
 			}
 
-			auto callbacks =
-			    callback_annotations(fd->getParamDecl(i), false, *context_);
+			auto callbacks = callback_annotations(fd->getParamDecl(i), false, *context_);
 			if (!callbacks) {
 				return std::unexpected(callbacks.error());
 			}
 
 			for (auto &[key, facts] : *callbacks) {
-				contracts::overlay(
-				    signature.inline_callbacks[signature.parameters[i] + key],
-				    facts);
+				contracts::overlay(signature.inline_callbacks[signature.parameters[i] + key], facts);
 			}
 		}
 
@@ -2534,8 +2381,7 @@ private:
 				// A pointer contract's message already says which parameter.
 				return std::unexpected(use.error().starts_with("parameter '")
 							   ? use.error()
-							   : "parameter " + std::to_string(i) +
-								 ": " + use.error());
+							   : "parameter " + std::to_string(i) + ": " + use.error());
 			}
 
 			Parameter parameter;
@@ -2546,27 +2392,21 @@ private:
 				return std::unexpected(stated.error());
 			}
 
-			if (out_.types[static_cast<size_t>(parameter.use.type)].kind ==
-			    Kind::Class) {
+			if (out_.types[static_cast<size_t>(parameter.use.type)].kind == Kind::Class) {
 				const Form form = parameter.use.form;
-				const bool reference =
-				    form == Form::LRef || form == Form::ConstLRef;
-				if (reference || form == Form::Pointer ||
-				    form == Form::ConstPointer) {
+				const bool reference = form == Form::LRef || form == Form::ConstLRef;
+				if (reference || form == Form::Pointer || form == Form::ConstPointer) {
 					PointerSite site = site_here("");
 					site.pointee = PointeeClass::Class;
 					site.reference = reference;
-					site.pointee_const =
-					    form == Form::ConstLRef || form == Form::ConstPointer;
+					site.pointee_const = form == Form::ConstLRef || form == Form::ConstPointer;
 					PointerFacts stated;
-					if (auto it = context_signature_.inline_facts.find(
-						parameter.name + "#");
+					if (auto it = context_signature_.inline_facts.find(parameter.name + "#");
 					    it != context_signature_.inline_facts.end()) {
 						stated = it->second;
 					}
 
-					auto reason =
-					    pointer_contracts_.resolve_handle(site, stated);
+					auto reason = pointer_contracts_.resolve_handle(site, stated);
 					if (!reason) {
 						return std::unexpected(reason.error());
 					}
@@ -2576,9 +2416,7 @@ private:
 				}
 			}
 
-			const bool pointer =
-			    out_.types[static_cast<size_t>(parameter.use.type)].kind ==
-			    Kind::Pointer;
+			const bool pointer = out_.types[static_cast<size_t>(parameter.use.type)].kind == Kind::Pointer;
 			if (parameter.use.form == Form::LRef || pointer) {
 				parameter.written_first = written_before_read(fd, i, pointer);
 			}
@@ -2592,9 +2430,8 @@ private:
 		context_signature_.path.clear();
 		auto result = lower_result(fd->getReturnType());
 		if (!result) {
-			return std::unexpected(result.error().starts_with("result")
-						   ? result.error()
-						   : "result: " + result.error());
+			return std::unexpected(result.error().starts_with("result") ? result.error()
+										    : "result: " + result.error());
 		}
 
 		f.ret = std::move(*result);
@@ -2611,13 +2448,11 @@ private:
 		return {};
 	}
 
-	void skip(const std::string &name, const Location &where, std::string reason,
-		  bool quiet = false) {
+	void skip(const std::string &name, const Location &where, std::string reason, bool quiet = false) {
 		out_.skipped.push_back({name, where.file, where.line, std::move(reason), quiet});
 	}
 
-	void unsupported_function(const FunctionDecl *fd, const std::string &name,
-				  std::string reason) {
+	void unsupported_function(const FunctionDecl *fd, const std::string &name, std::string reason) {
 		auto directives = directives_for(fd, name);
 		if (directives && !ignored(*directives)) {
 			skip(name, locate(fd), std::move(reason));
@@ -2639,15 +2474,13 @@ private:
 	}
 
 	bool first_sighting(const Function &f) {
-		const std::string key = f.where.file + ":" + std::to_string(f.where.line) + ":" +
-					f.qualified_name() + f.native_name + f.pointer_type +
-					constructor_signature(f) + "/" +
+		const std::string key = f.where.file + ":" + std::to_string(f.where.line) + ":" + f.qualified_name() +
+					f.native_name + f.pointer_type + constructor_signature(f) + "/" +
 					std::to_string(static_cast<int>(f.kind));
 		return seen_functions_.insert(key).second;
 	}
 
-	void add_member(const FunctionDecl *fd, Function f,
-			std::optional<TypeUse> result = std::nullopt) {
+	void add_member(const FunctionDecl *fd, Function f, std::optional<TypeUse> result = std::nullopt) {
 		f.where = locate(fd);
 		auto directives = directives_for(fd, f.qualified_name());
 		if (!directives || ignored(*directives)) {
@@ -2669,8 +2502,7 @@ private:
 		}
 
 		if (f.override_constructor) {
-			for (const auto &entry :
-			     out_.classes[static_cast<size_t>(f.owner)].overrides) {
+			for (const auto &entry : out_.classes[static_cast<size_t>(f.owner)].overrides) {
 				TypeUse use;
 				use.type = entry.callback_type;
 				use.display = out_.types[static_cast<size_t>(use.type)].cxx;
@@ -2683,8 +2515,7 @@ private:
 		}
 	}
 
-	void add_getter_and_setter(const FieldDecl *field, int class_index,
-				   const std::vector<std::string> &scope) {
+	void add_getter_and_setter(const FieldDecl *field, int class_index, const std::vector<std::string> &scope) {
 		const Location where = locate(field);
 		Function getter;
 		getter.name = field->getNameAsString();
@@ -2726,8 +2557,7 @@ private:
 
 		auto callbacks_on_field = callback_annotations(field, false, *context_);
 		if (!callbacks_on_field) {
-			skip(getter.qualified_name(), where,
-			     "field: " + callbacks_on_field.error());
+			skip(getter.qualified_name(), where, "field: " + callbacks_on_field.error());
 			return;
 		}
 
@@ -2747,15 +2577,13 @@ private:
 		}
 
 		if (use->form == Form::UniquePtr) {
-			skip(getter.qualified_name(), where,
-			     "field: a unique_ptr member is not supported");
+			skip(getter.qualified_name(), where, "field: a unique_ptr member is not supported");
 			return;
 		}
 
 		// Class-valued fields borrow the object inside the receiver.
 		const bool is_class =
-		    out_.types[static_cast<size_t>(use->type)].kind == Kind::Class &&
-		    use->form == Form::Value;
+		    out_.types[static_cast<size_t>(use->type)].kind == Kind::Class && use->form == Form::Value;
 		if (is_class) {
 			use->form = type.isConstQualified() ? Form::ConstLRef : Form::LRef;
 		}
@@ -2771,27 +2599,19 @@ private:
 		}
 
 		out_.functions.push_back(std::move(getter));
-		if (type.isConstQualified() || contains_view(use->type) ||
-		    contains_pointer(use->type) ||
-		    (out_.types[static_cast<size_t>(use->type)].kind != Kind::Class &&
-		     type->isPointerType())) {
+		if (type.isConstQualified() || contains_view(use->type) || contains_pointer(use->type) ||
+		    (out_.types[static_cast<size_t>(use->type)].kind != Kind::Class && type->isPointerType())) {
 			return;
 		}
 
 		if (is_class) {
 			auto *record = type->getAsCXXRecordDecl()->getDefinition();
 			sema_->ForceDeclarationOfImplicitMembers(record);
-			const bool assignable =
-			    std::ranges::any_of(record->methods(), [](const CXXMethodDecl *method) {
-				    return method->isCopyAssignmentOperator() &&
-					   method->getAccess() == AS_public &&
-					   !method->isDeleted() &&
-					   method->getRefQualifier() != RQ_RValue &&
-					   method->getParamDecl(0)
-					       ->getType()
-					       .getNonReferenceType()
-					       .isConstQualified();
-			    });
+			const bool assignable = std::ranges::any_of(record->methods(), [](const CXXMethodDecl *method) {
+				return method->isCopyAssignmentOperator() && method->getAccess() == AS_public &&
+				       !method->isDeleted() && method->getRefQualifier() != RQ_RValue &&
+				       method->getParamDecl(0)->getType().getNonReferenceType().isConstQualified();
+			});
 			if (!assignable) {
 				return;
 			}
@@ -2812,12 +2632,10 @@ private:
 		value.use = *use;
 		setter.params.push_back(std::move(value));
 		// Record the setter for the audit. Its input is copied into the field.
-		pointer_contracts_.note_fixed(
-		    setter.qualified_name(),
-		    setter.where.file + ":" + std::to_string(setter.where.line), "value", "");
+		pointer_contracts_.note_fixed(setter.qualified_name(),
+					      setter.where.file + ":" + std::to_string(setter.where.line), "value", "");
 		Directives setter_directives;
-		if (auto rename = directives->find({DirectiveKey::Rename, ""});
-		    rename != directives->end()) {
+		if (auto rename = directives->find({DirectiveKey::Rename, ""}); rename != directives->end()) {
 			setter_directives.insert(*rename);
 		}
 
@@ -2843,8 +2661,7 @@ private:
 
 	static std::string operator_name(const FunctionDecl *fn) {
 		const auto *method = dyn_cast<CXXMethodDecl>(fn);
-		const unsigned arity =
-		    fn->getNumParams() + (method != nullptr && !method->isStatic() ? 1 : 0);
+		const unsigned arity = fn->getNumParams() + (method != nullptr && !method->isStatic() ? 1 : 0);
 		switch (fn->getOverloadedOperator()) {
 		case OO_Plus:
 			return arity == 1 ? "positive" : "add";
@@ -2888,8 +2705,7 @@ private:
 	}
 
 	std::vector<VirtualOverride> virtual_overrides(const CXXRecordDecl *rd) {
-		if (rd->hasAttr<FinalAttr>() || rd->getNumVBases() != 0 ||
-		    !rd->getDestructor()->isVirtual()) {
+		if (rd->hasAttr<FinalAttr>() || rd->getNumVBases() != 0 || !rd->getDestructor()->isVirtual()) {
 			return {};
 		}
 
@@ -2903,8 +2719,7 @@ private:
 		std::vector<VirtualOverride> overrides;
 		std::set<const CXXMethodDecl *> implemented;
 		for (const auto *method : rd->methods()) {
-			if (!method->isVirtual() || isa<CXXDestructorDecl>(method) ||
-			    method->isImplicit()) {
+			if (!method->isVirtual() || isa<CXXDestructorDecl>(method) || method->isImplicit()) {
 				continue;
 			}
 
@@ -2915,15 +2730,14 @@ private:
 			}
 
 			if (method->getAccess() != AS_public || method->isOverloadedOperator() ||
-			    method->isVolatile() || method->getRefQualifier() == RQ_RValue ||
-			    counts[name] != 1 || signature == nullptr || signature->isNothrow()) {
+			    method->isVolatile() || method->getRefQualifier() == RQ_RValue || counts[name] != 1 ||
+			    signature == nullptr || signature->isNothrow()) {
 				continue;
 			}
 
 			auto type = lower_callback(signature, name);
 			if (type) {
-				overrides.push_back({name, *type, method->isPureVirtual(),
-						     method->isConst(),
+				overrides.push_back({name, *type, method->isPureVirtual(), method->isConst(),
 						     method->getRefQualifier() == RQ_LValue});
 				implemented.insert(method->getCanonicalDecl());
 			}
@@ -2936,8 +2750,7 @@ private:
 				for (const auto &[subobject, methods] : subobjects) {
 					for (const auto &entry : methods) {
 						if (entry.Method->isPureVirtual() &&
-						    !implemented.contains(
-							entry.Method->getCanonicalDecl())) {
+						    !implemented.contains(entry.Method->getCanonicalDecl())) {
 							return {};
 						}
 					}
@@ -2988,8 +2801,7 @@ private:
 			CXXBasePaths paths;
 			const auto type = context_->getCanonicalType(context_->getRecordType(base));
 			if (record->isDerivedFrom(base, paths) && !paths.isAmbiguous(type) &&
-			    std::ranges::any_of(
-				paths, [](const auto &path) { return path.Access == AS_public; })) {
+			    std::ranges::any_of(paths, [](const auto &path) { return path.Access == AS_public; })) {
 				if (const int id = id_of(base); id >= 0) {
 					upcasts.push_back(id);
 				}
@@ -3009,16 +2821,15 @@ private:
 		std::vector<std::string> scope = cls.scope;
 		scope.push_back(cls.name);
 		for (const CXXConstructorDecl *ctor : rd->ctors()) {
-			if (ctor->isCopyOrMoveConstructor() || ctor->isInheritingConstructor() ||
-			    ctor->isDeleted() || ctor->getAccess() == AS_private) {
+			if (ctor->isCopyOrMoveConstructor() || ctor->isInheritingConstructor() || ctor->isDeleted() ||
+			    ctor->getAccess() == AS_private) {
 				continue;
 			}
 
 			if (ctor->isVariadic() || ctor->isConsteval() ||
 			    ctor->getDescribedFunctionTemplate() != nullptr) {
-				unsupported_function(
-				    ctor, cls.qualified_name() + "::new",
-				    "variadic, consteval or templated constructor");
+				unsupported_function(ctor, cls.qualified_name() + "::new",
+						     "variadic, consteval or templated constructor");
 				continue;
 			}
 
@@ -3043,15 +2854,13 @@ private:
 		}
 
 		for (const CXXMethodDecl *method : rd->methods()) {
-			if (isa<CXXConstructorDecl>(method) || isa<CXXDestructorDecl>(method) ||
-			    method->isImplicit() || method->getAccess() != AS_public ||
-			    method->isDeleted() || method->isCopyAssignmentOperator() ||
-			    method->isMoveAssignmentOperator()) {
+			if (isa<CXXConstructorDecl>(method) || isa<CXXDestructorDecl>(method) || method->isImplicit() ||
+			    method->getAccess() != AS_public || method->isDeleted() ||
+			    method->isCopyAssignmentOperator() || method->isMoveAssignmentOperator()) {
 				continue;
 			}
 
-			const std::string native_name =
-			    cls.qualified_name() + "::" + method->getNameAsString();
+			const std::string native_name = cls.qualified_name() + "::" + method->getNameAsString();
 			if (method->getDescribedFunctionTemplate() != nullptr) {
 				continue;
 			}
@@ -3059,11 +2868,9 @@ private:
 			Function f;
 			f.name = method->getNameAsString();
 			if (const auto *conversion = dyn_cast<CXXConversionDecl>(method)) {
-				const QualType target =
-				    conversion->getConversionType().getCanonicalType();
+				const QualType target = conversion->getConversionType().getCanonicalType();
 				if (!target->isBuiltinType()) {
-					unsupported_function(method, native_name,
-							     "conversion to a non-builtin type");
+					unsupported_function(method, native_name, "conversion to a non-builtin type");
 					continue;
 				}
 
@@ -3075,8 +2882,7 @@ private:
 				f.native_name = f.name;
 				f.name = operator_name(method);
 				if (f.name.empty()) {
-					unsupported_function(method, native_name,
-							     "unsupported operator");
+					unsupported_function(method, native_name, "unsupported operator");
 					continue;
 				}
 			}
@@ -3108,10 +2914,8 @@ private:
 			}
 
 			const auto *member = pattern->getTemplatedDecl();
-			const auto local =
-			    isa<CXXConstructorDecl>(member) ? "new" : member->getNameAsString();
-			unsupported_function(member, cls.qualified_name() + "::" + local,
-					     "method template");
+			const auto local = isa<CXXConstructorDecl>(member) ? "new" : member->getNameAsString();
+			unsupported_function(member, cls.qualified_name() + "::" + local, "method template");
 		}
 
 		for (const FieldDecl *field : rd->fields()) {
@@ -3123,12 +2927,11 @@ private:
 
 public:
 	Lowering(const Options &options, Extraction &out, PointerContractResolver pointer_contracts,
-		 CallbackContractResolver callback_contracts, OwnershipResolver ownership,
-		 DirectionResolver direction, ConsumeResolver consume, ExceptionResolver exception)
+		 CallbackContractResolver callback_contracts, OwnershipResolver ownership, DirectionResolver direction,
+		 ConsumeResolver consume, ExceptionResolver exception)
 	    : options_(options), out_(out), pointer_contracts_(std::move(pointer_contracts)),
 	      callback_contracts_(std::move(callback_contracts)), ownership_(std::move(ownership)),
-	      direction_(std::move(direction)), consume_(std::move(consume)),
-	      exception_(std::move(exception)) {}
+	      direction_(std::move(direction)), consume_(std::move(consume)), exception_(std::move(exception)) {}
 
 	const PointerContractResolver &pointer_contracts() const { return pointer_contracts_; }
 	const CallbackContractResolver &callback_contracts() const { return callback_contracts_; }
@@ -3173,8 +2976,7 @@ public:
 		auto id = register_record(method->getParent(), true);
 		if (!id || out_.types[static_cast<size_t>(*id)].kind != Kind::Class ||
 		    method->getAccess() != AS_public) {
-			directive_error(fd, entry.concrete,
-					"the configured method needs a public exported class");
+			directive_error(fd, entry.concrete, "the configured method needs a public exported class");
 			return;
 		}
 
@@ -3211,9 +3013,7 @@ public:
 			}
 
 			unsigned index = 0;
-			if (named->getName()
-				.drop_front(sizeof("__xport_instantiation_") - 1)
-				.getAsInteger(10, index) ||
+			if (named->getName().drop_front(sizeof("__xport_instantiation_") - 1).getAsInteger(10, index) ||
 			    index >= options_.instantiations.size()) {
 				continue;
 			}
@@ -3222,32 +3022,26 @@ public:
 			if (entry.function_template) {
 				const auto *address =
 				    binding && binding->hasInit()
-					? dyn_cast<UnaryOperator>(
-					      binding->getInit()->IgnoreParenImpCasts())
+					? dyn_cast<UnaryOperator>(binding->getInit()->IgnoreParenImpCasts())
 					: nullptr;
 				const auto *ref =
 				    address && address->getOpcode() == UO_AddrOf
-					? dyn_cast<DeclRefExpr>(
-					      address->getSubExpr()->IgnoreParenImpCasts())
+					? dyn_cast<DeclRefExpr>(address->getSubExpr()->IgnoreParenImpCasts())
 					: nullptr;
-				const auto *fn =
-				    ref ? dyn_cast<FunctionDecl>(ref->getDecl()) : nullptr;
+				const auto *fn = ref ? dyn_cast<FunctionDecl>(ref->getDecl()) : nullptr;
 				if (fn && fn->getPrimaryTemplate()) {
 					functions[index] = fn;
-					configured_functions_.insert(
-					    fn->getPrimaryTemplate()->getCanonicalDecl());
+					configured_functions_.insert(fn->getPrimaryTemplate()->getCanonicalDecl());
 				}
 
 				continue;
 			}
 
-			const auto *spec =
-			    alias ? dyn_cast_or_null<ClassTemplateSpecializationDecl>(
-					alias->getUnderlyingType()->getAsCXXRecordDecl())
-				  : nullptr;
+			const auto *spec = alias ? dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+						       alias->getUnderlyingType()->getAsCXXRecordDecl())
+						 : nullptr;
 			if (spec != nullptr) {
-				auto [_, inserted] =
-				    specializations_.emplace(spec->getCanonicalDecl(), entry);
+				auto [_, inserted] = specializations_.emplace(spec->getCanonicalDecl(), entry);
 				if (inserted) {
 					records[index] = spec;
 				}
@@ -3258,8 +3052,7 @@ public:
 			if (options_.instantiations[i].function_template) {
 				if (functions[i] == nullptr) {
 					auto &diagnostics = context_->getDiagnostics();
-					diagnostics.Report(diagnostics.getCustomDiagID(
-					    DiagnosticsEngine::Error, "%0"))
+					diagnostics.Report(diagnostics.getCustomDiagID(DiagnosticsEngine::Error, "%0"))
 					    << ("not a function-template specialization: " +
 						options_.instantiations[i].concrete);
 				}
@@ -3267,16 +3060,13 @@ public:
 				continue;
 			}
 
-			const auto result = records[i] != nullptr
-						? register_record(records[i], true)
-						: std::expected<int, std::string>(std::unexpected(
-						      "invalid or repeated specialization"));
+			const auto result = records[i] != nullptr ? register_record(records[i], true)
+								  : std::expected<int, std::string>(std::unexpected(
+									"invalid or repeated specialization"));
 			if (!result) {
 				auto &diagnostics = context_->getDiagnostics();
-				diagnostics.Report(
-				    diagnostics.getCustomDiagID(DiagnosticsEngine::Error, "%0"))
-				    << ("configured specialization " +
-					options_.instantiations[i].concrete + ": " +
+				diagnostics.Report(diagnostics.getCustomDiagID(DiagnosticsEngine::Error, "%0"))
+				    << ("configured specialization " + options_.instantiations[i].concrete + ": " +
 					result.error());
 			}
 		}
@@ -3290,13 +3080,11 @@ public:
 
 	const SourceManager &source_manager() const { return sm(); }
 
-	void add_free_function(const FunctionDecl *fd,
-			       const Instantiation *instantiation = nullptr) {
+	void add_free_function(const FunctionDecl *fd, const Instantiation *instantiation = nullptr) {
 		Function f;
 		f.name = fd->getNameAsString();
 		bool internal = false;
-		for (const DeclContext *dc = fd->getDeclContext(); dc != nullptr;
-		     dc = dc->getParent()) {
+		for (const DeclContext *dc = fd->getDeclContext(); dc != nullptr; dc = dc->getParent()) {
 			if (const auto *ns = dyn_cast<NamespaceDecl>(dc)) {
 				if (ns->isAnonymousNamespace()) {
 					internal = true;
@@ -3370,11 +3158,9 @@ public:
 		}
 
 		if (const auto *primary = rd->getDescribedClassTemplate();
-		    primary != nullptr &&
-		    std::ranges::any_of(specializations_, [&](const auto &entry) {
+		    primary != nullptr && std::ranges::any_of(specializations_, [&](const auto &entry) {
 			    const auto *spec = cast<ClassTemplateSpecializationDecl>(entry.first);
-			    return spec->getSpecializedTemplate()->getCanonicalDecl() ==
-				   primary->getCanonicalDecl();
+			    return spec->getSpecializedTemplate()->getCanonicalDecl() == primary->getCanonicalDecl();
 		    })) {
 			return;
 		}
@@ -3382,12 +3168,11 @@ public:
 		auto id = register_record(rd, true);
 		if (!id && id.error() != "a struct") {
 			const Location where = locate(rd);
-			const bool quiet =
-			    id.error().find("outside the include roots") != std::string::npos ||
-			    id.error().find("excluded namespace") != std::string::npos ||
-			    id.error().find("system header") != std::string::npos ||
-			    id.error().find("unnamed") != std::string::npos ||
-			    id.error().ends_with("excluded by xport directives");
+			const bool quiet = id.error().find("outside the include roots") != std::string::npos ||
+					   id.error().find("excluded namespace") != std::string::npos ||
+					   id.error().find("system header") != std::string::npos ||
+					   id.error().find("unnamed") != std::string::npos ||
+					   id.error().ends_with("excluded by xport directives");
 			skip(rd->getNameAsString(), where, id.error(), quiet);
 		}
 	}
@@ -3399,8 +3184,7 @@ class Collector : public RecursiveASTVisitor<Collector> {
 	std::set<const FunctionDecl *> seen_functions_;
 
 public:
-	Collector(ASTContext &context, Lowering &lowering)
-	    : context_(context), lowering_(lowering) {}
+	Collector(ASTContext &context, Lowering &lowering) : context_(context), lowering_(lowering) {}
 
 	bool VisitCXXRecordDecl(CXXRecordDecl *rd) {
 		if (rd->isImplicit() || isa<ClassTemplateSpecializationDecl>(rd) ||
@@ -3429,8 +3213,7 @@ public:
 		if (fd->isImplicit() || isa<CXXMethodDecl>(fd) ||
 		    (fd->getTemplatedKind() != FunctionDecl::TK_NonTemplate &&
 		     fd->getDescribedFunctionTemplate() == nullptr) ||
-		    sm.isInSystemHeader(fd->getLocation()) ||
-		    fd->getFriendObjectKind() != Decl::FOK_None) {
+		    sm.isInSystemHeader(fd->getLocation()) || fd->getFriendObjectKind() != Decl::FOK_None) {
 			return true;
 		}
 
@@ -3447,8 +3230,7 @@ class Consumer : public ASTConsumer {
 	Lowering &lowering_;
 
 public:
-	Consumer(CompilerInstance &compiler, Lowering &lowering)
-	    : compiler_(compiler), lowering_(lowering) {}
+	Consumer(CompilerInstance &compiler, Lowering &lowering) : compiler_(compiler), lowering_(lowering) {}
 	void HandleTranslationUnit(ASTContext &context) override {
 		lowering_.begin(context, compiler_.getSema());
 		lowering_.configure_templates(context.getTranslationUnitDecl());
@@ -3462,8 +3244,7 @@ class Action : public ASTFrontendAction {
 
 public:
 	explicit Action(Lowering &lowering) : lowering_(lowering) {}
-	std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &compiler,
-						       llvm::StringRef) override {
+	std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &compiler, llvm::StringRef) override {
 		return std::make_unique<Consumer>(compiler, lowering_);
 	}
 };
@@ -3473,9 +3254,7 @@ class Factory : public tooling::FrontendActionFactory {
 
 public:
 	explicit Factory(Lowering &lowering) : lowering_(lowering) {}
-	std::unique_ptr<FrontendAction> create() override {
-		return std::make_unique<Action>(lowering_);
-	}
+	std::unique_ptr<FrontendAction> create() override { return std::make_unique<Action>(lowering_); }
 };
 
 bool has_flag(const std::vector<std::string> &flags, std::string_view name) {
@@ -3569,11 +3348,9 @@ static void export_record_names(Extraction &model) {
 }
 
 static std::expected<std::string, std::string>
-build_instantiation_source(const std::string &header,
-			   const std::vector<Instantiation> &instantiations) {
+build_instantiation_source(const std::string &header, const std::vector<Instantiation> &instantiations) {
 	if (header.find_first_of("\"\r\n") != std::string::npos) {
-		return std::unexpected(
-		    "the input header path cannot be written in a template translation unit");
+		return std::unexpected("the input header path cannot be written in a template translation unit");
 	}
 
 	std::string source = "#include \"" + header + "\"\n";
@@ -3581,8 +3358,7 @@ build_instantiation_source(const std::string &header,
 		const auto &entry = instantiations[i];
 		const std::string alias = "__xport_instantiation_" + std::to_string(i);
 		if (entry.function_template) {
-			source +=
-			    "static constexpr auto " + alias + " = &" + entry.concrete + ";\n";
+			source += "static constexpr auto " + alias + " = &" + entry.concrete + ";\n";
 		} else {
 			source += "template class " + entry.concrete + ";\n";
 			source += "using " + alias + " = " + entry.concrete + ";\n";
@@ -3619,8 +3395,7 @@ std::expected<Extraction, std::string> extract(const Options &options) {
 		sources = {options.input};
 
 		if (!options.instantiations.empty()) {
-			auto source =
-			    build_instantiation_source(options.input, options.instantiations);
+			auto source = build_instantiation_source(options.input, options.instantiations);
 			if (!source) {
 				return std::unexpected(source.error());
 			}
@@ -3630,8 +3405,8 @@ std::expected<Extraction, std::string> extract(const Options &options) {
 		}
 	} else {
 		std::string error;
-		database = tooling::JSONCompilationDatabase::loadFromFile(
-		    options.input, error, tooling::JSONCommandLineSyntax::AutoDetect);
+		database = tooling::JSONCompilationDatabase::loadFromFile(options.input, error,
+									  tooling::JSONCommandLineSyntax::AutoDetect);
 		if (!database) {
 			return std::unexpected("cannot load " + options.input + ": " + error);
 		}
@@ -3651,8 +3426,8 @@ std::expected<Extraction, std::string> extract(const Options &options) {
 		tool.mapVirtualFile(template_path, template_source);
 	}
 
-	tool.appendArgumentsAdjuster(tooling::getInsertArgumentAdjuster(
-	    {"-isystem", provider_include}, tooling::ArgumentInsertPosition::END));
+	tool.appendArgumentsAdjuster(
+	    tooling::getInsertArgumentAdjuster({"-isystem", provider_include}, tooling::ArgumentInsertPosition::END));
 
 	const std::string prefix = XPORT_LLVM_PREFIX;
 	tool.appendArgumentsAdjuster(tooling::getInsertArgumentAdjuster(
@@ -3661,8 +3436,8 @@ std::expected<Extraction, std::string> extract(const Options &options) {
 	    tooling::ArgumentInsertPosition::BEGIN));
 
 	Extraction extraction;
-	auto pointer_contracts = PointerContractResolver::make(
-	    {options.pointer_facts, options.pointer_rules, options.profile});
+	auto pointer_contracts =
+	    PointerContractResolver::make({options.pointer_facts, options.pointer_rules, options.profile});
 
 	if (!pointer_contracts) {
 		return std::unexpected(pointer_contracts.error());
@@ -3673,33 +3448,28 @@ std::expected<Extraction, std::string> extract(const Options &options) {
 		return std::unexpected(callback_contracts.error());
 	}
 
-	auto ownership = OwnershipResolver::make(
-	    {options.ownership_facts, options.ownership_rules, options.profile});
+	auto ownership = OwnershipResolver::make({options.ownership_facts, options.ownership_rules, options.profile});
 	if (!ownership) {
 		return std::unexpected(ownership.error());
 	}
 
-	auto direction = DirectionResolver::make(options.direction_facts, options.direction_rules,
-						 options.profile);
+	auto direction = DirectionResolver::make(options.direction_facts, options.direction_rules, options.profile);
 	if (!direction) {
 		return std::unexpected(direction.error());
 	}
 
-	auto consume =
-	    ConsumeResolver::make(options.consume_facts, options.consume_rules, options.profile);
+	auto consume = ConsumeResolver::make(options.consume_facts, options.consume_rules, options.profile);
 	if (!consume) {
 		return std::unexpected(consume.error());
 	}
 
-	auto exception = ExceptionResolver::make(options.exception_facts, options.exception_rules,
-						 options.profile);
+	auto exception = ExceptionResolver::make(options.exception_facts, options.exception_rules, options.profile);
 	if (!exception) {
 		return std::unexpected(exception.error());
 	}
 
-	Lowering lowering(options, extraction, std::move(*pointer_contracts),
-			  std::move(*callback_contracts), std::move(*ownership),
-			  std::move(*direction), std::move(*consume), std::move(*exception));
+	Lowering lowering(options, extraction, std::move(*pointer_contracts), std::move(*callback_contracts),
+			  std::move(*ownership), std::move(*direction), std::move(*consume), std::move(*exception));
 	Factory factory(lowering);
 	if (tool.run(&factory) != 0) {
 		return std::unexpected("the provider did not parse cleanly");
@@ -3709,9 +3479,8 @@ std::expected<Extraction, std::string> extract(const Options &options) {
 		extraction.warnings.push_back({"", "", 0, message});
 	}
 
-	for (const std::vector<std::string> &messages :
-	     {lowering.ownership().unused(), lowering.direction().unused(),
-	      lowering.consume().unused(), lowering.exception().unused()}) {
+	for (const std::vector<std::string> &messages : {lowering.ownership().unused(), lowering.direction().unused(),
+							 lowering.consume().unused(), lowering.exception().unused()}) {
 		for (const std::string &message : messages) {
 			extraction.warnings.push_back({"", "", 0, message});
 		}

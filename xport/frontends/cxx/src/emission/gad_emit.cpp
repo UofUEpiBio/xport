@@ -26,8 +26,8 @@ gad::Decider to_gad(RepresentationSource source) {
 	std::unreachable();
 }
 
-const char *representation_reason(RepresentationSource source, const char *inferred,
-				  const char *annotated, const char *configured) {
+const char *representation_reason(RepresentationSource source, const char *inferred, const char *annotated,
+				  const char *configured) {
 	switch (source) {
 	case RepresentationSource::Inferred:
 		return inferred;
@@ -125,9 +125,7 @@ gad::Access to_gad(const Access &a) {
 }
 
 gad::Direction to_gad(Dir d) {
-	return d == Dir::In    ? gad::Direction::In
-	       : d == Dir::Out ? gad::Direction::Out
-			       : gad::Direction::InOut;
+	return d == Dir::In ? gad::Direction::In : d == Dir::Out ? gad::Direction::Out : gad::Direction::InOut;
 }
 
 std::string location(const Options &options, const Location &where) {
@@ -210,16 +208,13 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 			kind = gad::TypeKind{gad::TypeKind::String{}};
 			break;
 		case Kind::Enum:
-			kind = gad::TypeKind{
-			    gad::TypeKind::Enum{enum_refs[static_cast<size_t>(t.decl)]}};
+			kind = gad::TypeKind{gad::TypeKind::Enum{enum_refs[static_cast<size_t>(t.decl)]}};
 			break;
 		case Kind::Struct:
-			kind = gad::TypeKind{
-			    gad::TypeKind::Struct{struct_refs[static_cast<size_t>(t.decl)]}};
+			kind = gad::TypeKind{gad::TypeKind::Struct{struct_refs[static_cast<size_t>(t.decl)]}};
 			break;
 		case Kind::Class:
-			kind = gad::TypeKind{
-			    gad::TypeKind::Handle{class_refs[static_cast<size_t>(t.decl)]}};
+			kind = gad::TypeKind{gad::TypeKind::Handle{class_refs[static_cast<size_t>(t.decl)]}};
 			break;
 		case Kind::Optional:
 			kind = gad::TypeKind{gad::TypeKind::Optional{ref_of(t.args[0])}};
@@ -231,36 +226,31 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 			case ExtentKind::One:
 				break;
 			case ExtentKind::Count:
-				extent = gad::Extent{
-				    gad::Extent::Count{static_cast<int64_t>(ind.count)}};
+				extent = gad::Extent{gad::Extent::Count{static_cast<int64_t>(ind.count)}};
 				break;
 			case ExtentKind::FromParam:
-				extent = gad::Extent{
-				    gad::Extent::FromParam{ind.param + ind.has_receiver}};
+				extent = gad::Extent{gad::Extent::FromParam{ind.param + ind.has_receiver}};
 				break;
 			case ExtentKind::NulTerminated:
 				extent = gad::Extent{gad::Extent::NulTerminated{}};
 				break;
 			}
 
-			const gad::Lifetime lifetime =
-			    ind.lifetime == Lifetime::Call     ? gad::Lifetime::Call
-			    : ind.lifetime == Lifetime::Object ? gad::Lifetime::Object
-							       : gad::Lifetime::Program;
+			const gad::Lifetime lifetime = ind.lifetime == Lifetime::Call	  ? gad::Lifetime::Call
+						       : ind.lifetime == Lifetime::Object ? gad::Lifetime::Object
+											  : gad::Lifetime::Program;
 			kind = gad::TypeKind{gad::TypeKind::Pointer{
 			    ref_of(t.args[0]),
 			    gad::Indirection{extent, ind.nullable, ind.writable, lifetime,
-					     ind.aliasing == Aliasing::Unique
-						 ? gad::Aliasing::Unique
-						 : gad::Aliasing::Identity,
+					     ind.aliasing == Aliasing::Unique ? gad::Aliasing::Unique
+									      : gad::Aliasing::Identity,
 					     gad::Fact{to_gad(ind.decided_by), ind.why}}}};
 			break;
 		}
 		case Kind::Array:
 			kind = gad::TypeKind{gad::TypeKind::Array{
 			    ref_of(t.args[0]),
-			    t.extent ? std::optional<int64_t>(static_cast<int64_t>(*t.extent))
-				     : std::nullopt}};
+			    t.extent ? std::optional<int64_t>(static_cast<int64_t>(*t.extent)) : std::nullopt}};
 			break;
 		case Kind::Accessor:
 			kind = gad::TypeKind{gad::TypeKind::Accessor{ref_of(t.args[0])}};
@@ -271,8 +261,7 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 				params.push_back(ref_of(t.args[i]));
 			}
 
-			kind = gad::TypeKind{
-			    gad::TypeKind::Callback{ref_of(t.args[0]), std::move(params)}};
+			kind = gad::TypeKind{gad::TypeKind::Callback{ref_of(t.args[0]), std::move(params)}};
 			break;
 		}
 		case Kind::Variant:
@@ -282,25 +271,22 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 				elements.push_back(ref_of(arg));
 			}
 
-			kind = t.kind == Kind::Variant
-				   ? gad::TypeKind{gad::TypeKind::Variant{std::move(elements)}}
-				   : gad::TypeKind{gad::TypeKind::Tuple{std::move(elements)}};
+			kind = t.kind == Kind::Variant ? gad::TypeKind{gad::TypeKind::Variant{std::move(elements)}}
+						       : gad::TypeKind{gad::TypeKind::Tuple{std::move(elements)}};
 			break;
 		}
 		}
 
-		b.define_type(std::move(type_tickets[i]),
-			      gad::Type{std::move(kind), t.display, t.c_name});
+		b.define_type(std::move(type_tickets[i]), gad::Type{std::move(kind), t.display, t.c_name});
 	}
 
-	auto origin = [&](const std::string &reason, const std::string &source,
-			  const Location &where, gad::Decider decider = gad::Decider::Inferred) {
+	auto origin = [&](const std::string &reason, const std::string &source, const Location &where,
+			  gad::Decider decider = gad::Decider::Inferred) {
 		return gad::Origin{decider, reason, source, location(options, where), where.doc};
 	};
 
-	auto named_origin = [&](std::string reason, const std::string &source,
-				const Location &where, RepresentationSource by,
-				const ExportName &name) {
+	auto named_origin = [&](std::string reason, const std::string &source, const Location &where,
+				RepresentationSource by, const ExportName &name) {
 		if (!name.name.empty()) {
 			reason += ", rename=" + name.name;
 		}
@@ -314,11 +300,10 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 			enumerators.push_back({name, value});
 		}
 
-		b.define_enum(
-		    std::move(enum_tickets[i]),
-		    gad::Enum{e.name, e.scope, std::move(enumerators),
-			      named_origin("an enum used by the API", e.cxx.substr(2), e.where,
-					   RepresentationSource::Inferred, e.exported_as)});
+		b.define_enum(std::move(enum_tickets[i]),
+			      gad::Enum{e.name, e.scope, std::move(enumerators),
+					named_origin("an enum used by the API", e.cxx.substr(2), e.where,
+						     RepresentationSource::Inferred, e.exported_as)});
 	}
 
 	for (size_t i = 0; i < m.structs.size(); i++) {
@@ -329,16 +314,14 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 		}
 
 		const std::string name = s.cxx.substr(2);
-		b.define_struct(
-		    std::move(struct_tickets[i]),
-		    gad::Struct{
-			s.name, s.scope, std::move(fields),
-			named_origin(representation_reason(s.representation_source,
-							   "an aggregate with only public "
-							   "value-type fields: passed by value",
-							   "annotated as a value aggregate",
-							   "configured as a value aggregate"),
-				     name, s.where, s.representation_source, s.exported_as)});
+		b.define_struct(std::move(struct_tickets[i]),
+				gad::Struct{s.name, s.scope, std::move(fields),
+					    named_origin(representation_reason(s.representation_source,
+									       "an aggregate with only public "
+									       "value-type fields: passed by value",
+									       "annotated as a value aggregate",
+									       "configured as a value aggregate"),
+							 name, s.where, s.representation_source, s.exported_as)});
 	}
 
 	auto use_of = [&](const TypeUse &use) {
@@ -357,17 +340,13 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 			const auto context = use.invocation->context == Invocation::CallingThread
 						 ? gad::InvocationContext::CallingThread
 						 : gad::InvocationContext::AnyThread;
-			invocation =
-			    gad::Invocation{context, gad::Fact{to_gad(use.invocation->decided_by),
-							       use.invocation->reason}};
+			invocation = gad::Invocation{
+			    context, gad::Fact{to_gad(use.invocation->decided_by), use.invocation->reason}};
 		}
 
-		return gad::TypeUse{type_ref(use.type),
-				    to_gad(use.access),
-				    gad::Fact{to_gad(use.decided_by), use.why},
-				    layout,
-				    std::move(constraints),
-				    std::move(invocation)};
+		return gad::TypeUse{
+		    type_ref(use.type),	    to_gad(use.access),	  gad::Fact{to_gad(use.decided_by), use.why}, layout,
+		    std::move(constraints), std::move(invocation)};
 	};
 	for (size_t i = 0; i < m.functions.size(); i++) {
 		const Function &f = m.functions[i];
@@ -381,9 +360,8 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 			switch (f.kind) {
 			case FunctionKind::Ctor:
 				kind = gad::FunctionKind{gad::FunctionKind::Ctor{cls}};
-				reason = f.override_constructor
-					     ? "a constructor with virtual overrides of " + name
-					     : "a public constructor of " + name;
+				reason = f.override_constructor ? "a constructor with virtual overrides of " + name
+								: "a public constructor of " + name;
 				break;
 			case FunctionKind::Method:
 				kind = gad::FunctionKind{gad::FunctionKind::Method{cls}};
@@ -395,8 +373,7 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 				break;
 			case FunctionKind::Setter:
 				kind = gad::FunctionKind{gad::FunctionKind::Setter{cls}};
-				reason = "a public non-const field of " + name +
-					 ", written through a setter";
+				reason = "a public non-const field of " + name + ", written through a setter";
 				break;
 			case FunctionKind::Free:
 				break;
@@ -404,15 +381,14 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 
 			if (f.kind != FunctionKind::Ctor) {
 				const Receiver receiver = receiver_of(f);
-				params.push_back(
-				    {"self",
-				     gad::TypeUse{handle_type_of_class(owner),
-						  to_gad(receiver.access),
-						  gad::Fact{gad::Decider::Inferred, receiver.why},
-						  std::nullopt,
-						  {},
-						  std::nullopt},
-				     gad::Direction::In});
+				params.push_back({"self",
+						  gad::TypeUse{handle_type_of_class(owner),
+							       to_gad(receiver.access),
+							       gad::Fact{gad::Decider::Inferred, receiver.why},
+							       std::nullopt,
+							       {},
+							       std::nullopt},
+						  gad::Direction::In});
 			}
 		} else if (f.scope.size() > 0 && f.kind == FunctionKind::Free) {
 			reason = "a free function";
@@ -451,30 +427,26 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 			if (conversion->kind == Plan::ConversionKind::Reconstruct) {
 				kind = gad::FunctionKind{gad::FunctionKind::FromValue{cls}};
 				reason += ", configured to reconstruct " +
-					  m.classes[conversion->owner].qualified_name() +
-					  " from its value";
+					  m.classes[conversion->owner].qualified_name() + " from its value";
 			} else {
-				kind =
-				    f.kind == FunctionKind::Method
-					? gad::FunctionKind{gad::FunctionKind::ToValueMethod{cls}}
-					: gad::FunctionKind{gad::FunctionKind::ToValue{cls}};
+				kind = f.kind == FunctionKind::Method
+					   ? gad::FunctionKind{gad::FunctionKind::ToValueMethod{cls}}
+					   : gad::FunctionKind{gad::FunctionKind::ToValue{cls}};
 				reason += ", configured to extract a detached value";
 			}
 		}
 
-		b.define_function(
-		    std::move(function_tickets[i]),
-		    gad::Function{f.name, f.scope, plan.symbols[i], std::move(kind),
-				  std::move(params), use_of(f.ret), std::move(throws),
-				  origin(reason,
-					 !f.native_qualified_name.empty() ? f.native_qualified_name
-					 : f.native_name.empty()	  ? f.qualified_name()
-									  : f.native_name,
-					 f.where, decider)});
+		b.define_function(std::move(function_tickets[i]),
+				  gad::Function{f.name, f.scope, plan.symbols[i], std::move(kind), std::move(params),
+						use_of(f.ret), std::move(throws),
+						origin(reason,
+						       !f.native_qualified_name.empty() ? f.native_qualified_name
+						       : f.native_name.empty()		? f.qualified_name()
+											: f.native_name,
+						       f.where, decider)});
 	}
 
-	std::unordered_map<size_t, std::vector<gdecl::Ref<gad::Function>>> ctors, methods,
-	    accessors;
+	std::unordered_map<size_t, std::vector<gdecl::Ref<gad::Function>>> ctors, methods, accessors;
 	for (size_t i = 0; i < m.functions.size(); i++) {
 		const Function &f = m.functions[i];
 		if (f.owner < 0) {
@@ -492,33 +464,28 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 		const std::string name = cls.qualified_name();
 		std::vector<std::string> scope = cls.scope;
 		scope.push_back(cls.name);
-		const gad::Access self_access =
-		    to_gad(Access{Own::Borrowed, ParentKind::Unknown, 0, true, false});
-		const gad::Fact fact{gad::Decider::Inferred,
-				     "the receiver: borrowed for the call, never null"};
+		const gad::Access self_access = to_gad(Access{Own::Borrowed, ParentKind::Unknown, 0, true, false});
+		const gad::Fact fact{gad::Decider::Inferred, "the receiver: borrowed for the call, never null"};
 		b.define_function(
 		    std::move(release_tickets[c]),
-		    gad::Function{"release",
-				  scope,
-				  plan.release_symbols[c],
-				  gad::FunctionKind{gad::FunctionKind::Dtor{class_refs[c]}},
-				  {gad::Param{"self",
-					      gad::TypeUse{handle_type_of_class(c),
-							   self_access,
-							   fact,
-							   std::nullopt,
-							   {},
-							   std::nullopt},
-					      gad::Direction::In}},
-				  gad::TypeUse{type_refs[static_cast<size_t>(plan.unit_gad)],
-					       to_gad(Access{}),
-					       gad::Fact{gad::Decider::Inferred, "no result"},
-					       std::nullopt,
-					       {},
-					       std::nullopt},
-				  {},
-				  origin("frees the handle, and the object if the handle owns it",
-					 cls.qualified_name() + "::release", cls.where)});
+		    gad::Function{
+			"release",
+			scope,
+			plan.release_symbols[c],
+			gad::FunctionKind{gad::FunctionKind::Dtor{class_refs[c]}},
+			{gad::Param{
+			    "self",
+			    gad::TypeUse{handle_type_of_class(c), self_access, fact, std::nullopt, {}, std::nullopt},
+			    gad::Direction::In}},
+			gad::TypeUse{type_refs[static_cast<size_t>(plan.unit_gad)],
+				     to_gad(Access{}),
+				     gad::Fact{gad::Decider::Inferred, "no result"},
+				     std::nullopt,
+				     {},
+				     std::nullopt},
+			{},
+			origin("frees the handle, and the object if the handle owns it",
+			       cls.qualified_name() + "::release", cls.where)});
 		std::vector<gdecl::Ref<gad::Class>> bases;
 		for (int base : cls.bases) {
 			bases.push_back(class_refs[static_cast<size_t>(base)]);
@@ -531,20 +498,16 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 
 		b.define_class(
 		    std::move(class_tickets[c]),
-		    gad::Class{
-			cls.name, cls.scope, plan.type_symbols[c], cls.copyable, std::move(bases),
-			std::move(upcasts), std::move(ctors[c]), release_refs[c],
-			std::move(methods[c]), std::move(accessors[c]),
-			named_origin(representation_reason(cls.representation_source,
-							   cls.copyable
-							       ? "a class: handles, copyable"
-							       : "a class: handles, not copyable",
-							   "annotated as an identity type",
-							   "configured as an identity type"),
-				     cls.exported_as.name.empty() && name == cls.cxx.substr(2)
-					 ? name
-					 : cls.cxx.substr(2),
-				     cls.where, cls.representation_source, cls.exported_as)});
+		    gad::Class{cls.name, cls.scope, plan.type_symbols[c], cls.copyable, std::move(bases),
+			       std::move(upcasts), std::move(ctors[c]), release_refs[c], std::move(methods[c]),
+			       std::move(accessors[c]),
+			       named_origin(
+				   representation_reason(
+				       cls.representation_source,
+				       cls.copyable ? "a class: handles, copyable" : "a class: handles, not copyable",
+				       "annotated as an identity type", "configured as an identity type"),
+				   cls.exported_as.name.empty() && name == cls.cxx.substr(2) ? name : cls.cxx.substr(2),
+				   cls.where, cls.representation_source, cls.exported_as)});
 	}
 
 	std::vector<gdecl::Ref<gad::Enum>> enums = enum_refs;
@@ -557,9 +520,8 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 	}
 
 	b.define_api(std::move(api_ticket),
-		     gad::Api{options.library, shim_header_name(options.library), type_refs,
-			      std::move(enums), std::move(structs), class_refs,
-			      std::move(free_functions)});
+		     gad::Api{options.library, shim_header_name(options.library), type_refs, std::move(enums),
+			      std::move(structs), class_refs, std::move(free_functions)});
 
 	auto cbor = b.finish_cbor(api);
 	if (!cbor) {

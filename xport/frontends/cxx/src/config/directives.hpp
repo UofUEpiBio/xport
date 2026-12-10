@@ -59,15 +59,12 @@ using Directives = std::map<DirectiveSite, EffectiveDirective>;
 std::string_view directive_name(DirectiveKey key);
 std::expected<Directive, std::string> parse_directive(std::string_view text);
 std::expected<void, std::string> validate_directive(const Directive &d);
-std::expected<Directives, std::string>
-resolve_directives(std::string_view name, const std::vector<Directive> &inlines,
-		   const std::vector<DirectiveRule> &rules,
-		   std::string_view inferred_direction_target = {});
+std::expected<Directives, std::string> resolve_directives(std::string_view name, const std::vector<Directive> &inlines,
+							  const std::vector<DirectiveRule> &rules,
+							  std::string_view inferred_direction_target = {});
 
-std::expected<void, std::string> apply_directives(Extraction &model, Function &function,
-						  const Directives &directives,
-						  InferContracts &contracts,
-						  ExceptionResolver &exception);
+std::expected<void, std::string> apply_directives(Extraction &model, Function &function, const Directives &directives,
+						  InferContracts &contracts, ExceptionResolver &exception);
 
 } // namespace xport
 

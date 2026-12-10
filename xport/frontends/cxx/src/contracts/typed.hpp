@@ -45,8 +45,7 @@ template <class E> constexpr bool vocabulary_is_dense() {
 }
 
 template <HasVocabulary E> constexpr std::string_view label_of(E value) {
-	static_assert(vocabulary_is_dense<E>(),
-		      "the vocabulary must list every enumerator once, in declaration order");
+	static_assert(vocabulary_is_dense<E>(), "the vocabulary must list every enumerator once, in declaration order");
 	return Vocabulary<E>::names[static_cast<size_t>(value)].label;
 }
 
@@ -136,8 +135,7 @@ template <FactValue T> void put(FactSet &facts, Key<T> key, const std::type_iden
 }
 
 template <FactValue T>
-void put_evidence(Site &site, Key<T> key, const std::type_identity_t<T> &value,
-		  std::string source) {
+void put_evidence(Site &site, Key<T> key, const std::type_identity_t<T> &value, std::string source) {
 	site.evidence[std::string(key.name)] = Stated{to_value<T>(value), std::move(source)};
 }
 
@@ -155,21 +153,18 @@ template <class S> struct FactSpec {
 
 template <class S> class SchemaBuilder {
 public:
-	using Check =
-	    std::function<std::optional<std::string>(const S &, const FactSet &, const Origins &)>;
+	using Check = std::function<std::optional<std::string>(const S &, const FactSet &, const Origins &)>;
 
 	explicit SchemaBuilder(std::string noun) { schema_.noun = std::move(noun); }
 
 	template <class Read> SchemaBuilder &flag(std::string name, Read read) {
-		return add_field(std::move(name), ValueType::Bool, {}, [read](const S &s) {
-			return Value{static_cast<bool>(std::invoke(read, s))};
-		});
+		return add_field(std::move(name), ValueType::Bool, {},
+				 [read](const S &s) { return Value{static_cast<bool>(std::invoke(read, s))}; });
 	}
 
 	template <class Read> SchemaBuilder &text(std::string name, Read read) {
-		return add_field(std::move(name), ValueType::Text, {}, [read](const S &s) {
-			return Value{std::string(std::invoke(read, s))};
-		});
+		return add_field(std::move(name), ValueType::Text, {},
+				 [read](const S &s) { return Value{std::string(std::invoke(read, s))}; });
 	}
 
 	template <class Read> SchemaBuilder &choice(std::string name, Read read) {
@@ -178,10 +173,8 @@ public:
 				 [read](const S &s) { return to_value<E>(std::invoke(read, s)); });
 	}
 
-	SchemaBuilder &choice(std::string name, std::vector<Choice> choices,
-			      std::function<Value(const S &)> read) {
-		return add_field(std::move(name), ValueType::Choice, std::move(choices),
-				 std::move(read));
+	SchemaBuilder &choice(std::string name, std::vector<Choice> choices, std::function<Value(const S &)> read) {
+		return add_field(std::move(name), ValueType::Choice, std::move(choices), std::move(read));
 	}
 
 	template <FactValue T> SchemaBuilder &fact(Key<T> key, FactSpec<S> spec = {}) {
@@ -207,8 +200,7 @@ public:
 		}
 
 		if (spec.required) {
-			def.required = [required = std::move(spec.required)](const Site &site,
-									     const FactSet &facts) {
+			def.required = [required = std::move(spec.required)](const Site &site, const FactSet &facts) {
 				return required(client_of(site), facts);
 			};
 		}
@@ -226,8 +218,7 @@ public:
 	SchemaBuilder &constraint(std::string name, Check check) {
 		schema_.constraints.push_back(
 		    {std::move(name),
-		     [check = std::move(check)](const Site &site, const FactSet &facts,
-						const Origins &origins) {
+		     [check = std::move(check)](const Site &site, const FactSet &facts, const Origins &origins) {
 			     return check(client_of(site), facts, origins);
 		     }});
 		return *this;
@@ -253,9 +244,7 @@ private:
 		std::function<Value(const S &)> read;
 	};
 
-	static const S &client_of(const Site &site) {
-		return *std::any_cast<const S *>(site.client);
-	}
+	static const S &client_of(const Site &site) { return *std::any_cast<const S *>(site.client); }
 
 	SchemaBuilder &add_field(std::string name, ValueType type, std::vector<Choice> choices,
 				 std::function<Value(const S &)> read) {

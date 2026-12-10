@@ -26,8 +26,7 @@ struct StatedFacts {
 void infer(Extraction &extraction);
 
 std::expected<void, std::string> infer_function(const Extraction &extraction, Function &function,
-						std::vector<Warning> &warnings,
-						InferContracts &contracts,
+						std::vector<Warning> &warnings, InferContracts &contracts,
 						const StatedFacts &stated = {});
 
 struct Receiver {

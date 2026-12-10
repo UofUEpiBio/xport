@@ -33,8 +33,7 @@ std::string join(const std::vector<std::string> &parts, const std::string &separ
 }
 
 bool is_member(const Function &f) {
-	return f.kind == FunctionKind::Method || f.kind == FunctionKind::Getter ||
-	       f.kind == FunctionKind::Setter;
+	return f.kind == FunctionKind::Method || f.kind == FunctionKind::Getter || f.kind == FunctionKind::Setter;
 }
 
 bool takes_input(const Parameter &p) { return p.dir != Dir::Out; }
@@ -57,9 +56,8 @@ struct Shape {
 			return true;
 		}
 
-		return std::ranges::any_of(f.params, [&](const Parameter &p) {
-			return gives_output(p) && boxed(p.use.type);
-		});
+		return std::ranges::any_of(f.params,
+					   [&](const Parameter &p) { return gives_output(p) && boxed(p.use.type); });
 	}
 };
 
@@ -83,8 +81,7 @@ std::string prototype(const Plan &plan, size_t index) {
 
 	for (size_t i = 0; i < f.params.size(); i++) {
 		if (gives_output(f.params[i])) {
-			args.push_back(shape.c_of(f.params[i].use.type) + " *out" +
-				       std::to_string(i));
+			args.push_back(shape.c_of(f.params[i].use.type) + " *out" + std::to_string(i));
 		}
 	}
 
@@ -97,8 +94,7 @@ std::string prototype(const Plan &plan, size_t index) {
 }
 
 std::string release_prototype(const Plan &plan, size_t class_index) {
-	return "xp_status " + plan.release_symbols[class_index] +
-	       "(xp_handle self, xp_error **err)";
+	return "xp_status " + plan.release_symbols[class_index] + "(xp_handle self, xp_error **err)";
 }
 
 std::string signature_comment(const Plan &plan, const Function &f) {
@@ -118,9 +114,7 @@ class Convert {
 public:
 	explicit Convert(const Plan &plan) : plan_(plan), m_(plan.model()) {}
 
-	std::string callback_converter(int id) const {
-		return "xp_callback_codec_" + std::to_string(id) + "_adaptor";
-	}
+	std::string callback_converter(int id) const { return "xp_callback_codec_" + std::to_string(id) + "_adaptor"; }
 
 	void emit_callback(std::ostringstream &o, int id, const Type &t) const {
 		const std::string codec = "xp_callback_codec_" + std::to_string(id);
@@ -131,35 +125,30 @@ public:
 			if (native.kind == Kind::Unit)
 				continue;
 			const std::string abi = plan_.gad_type(type).c_name;
-			const std::string index = i == 0 ? ""
-							 : "std::integral_constant<size_t, " +
-							       std::to_string(i - 1) + ">, ";
+			const std::string index =
+			    i == 0 ? "" : "std::integral_constant<size_t, " + std::to_string(i - 1) + ">, ";
 			const std::string role = i == 0 ? "result" : "arg";
 			if (native.callback_inout) {
 				const int child = native.args[0];
 				const std::string &cpp = m_.types[static_cast<size_t>(child)].cxx;
 				const std::string &c = plan_.gad_type(child).c_name;
-				o << "\tstatic " << cpp << " &decode_arg(" << index
-				  << "const xp_callback_inout &in, "
+				o << "\tstatic " << cpp << " &decode_arg(" << index << "const xp_callback_inout &in, "
 				  << "xport::ResultStorage &inputs) {\n"
 				  << "\t\tif (!in.value || !in.write) throw xport::Failure { "
 				     "XP_ERR_INVALID_ARGUMENT, "
 				  << "\"invalid writable callback argument\" };\n"
 				  << "\t\tauto &value = *inputs.allocate<" << cpp << ">(1);\n"
-				  << "\t\tvalue = "
-				  << from_c(child, "*static_cast<const " + c + " *>(in.value)")
+				  << "\t\tvalue = " << from_c(child, "*static_cast<const " + c + " *>(in.value)")
 				  << ";\n"
 				  << "\t\tinputs.add_writeback([in, &value] "
 				     "{\n\t\t\txport::ResultStorage strings;\n"
-				  << "\t\t\t" << c << " out {};\n\t\t\t"
-				  << to_c(child, "value", "out") << "\n"
+				  << "\t\t\t" << c << " out {};\n\t\t\t" << to_c(child, "value", "out") << "\n"
 				  << "\t\t\txp_error *err = nullptr;\n"
 				  << "\t\t\tconst auto status = in.write(in.context, &out, &err);\n"
 				  << "\t\t\txport::check_accessor(status, "
 				     "err);\n\t\t});\n\t\treturn "
 				     "value;\n\t}\n";
-				o << "\tstatic void encode_arg(" << index << cpp
-				  << " &value, xp_callback_inout &out, "
+				o << "\tstatic void encode_arg(" << index << cpp << " &value, xp_callback_inout &out, "
 				  << "xport::ResultStorage &strings) {\n"
 				  << "\t\tstrings.check_write_target(std::addressof(value));\n"
 				  << "\t\tauto &initial = *strings.allocate<" << c << ">(1);\n\t\t"
@@ -168,69 +157,54 @@ public:
 				     "*updated, xp_error **err) {\n"
 				  << "\t\t\treturn xport::guard(err, {}, [&] "
 				     "{\n\t\t\t\txport::ResultStorage inputs;\n"
-				  << "\t\t\t\t*static_cast<" << cpp << " *>(context) = "
-				  << from_c(child, "*static_cast<const " + c + " *>(updated)")
+				  << "\t\t\t\t*static_cast<" << cpp
+				  << " *>(context) = " << from_c(child, "*static_cast<const " + c + " *>(updated)")
 				  << ";\n\t\t\t});\n\t\t} };\n\t}\n";
 				continue;
 			}
 
 			if (native.callback_handle == CallbackHandleForm::Pointer ||
 			    native.callback_handle == CallbackHandleForm::Reference) {
-				const bool pointer =
-				    native.callback_handle == CallbackHandleForm::Pointer;
-				const std::string cls =
-				    m_.classes[static_cast<size_t>(native.decl)].cxx;
-				const std::string pointee =
-				    native.const_element ? "const " + cls : cls;
-				const std::string info =
-				    "&" + plan_.type_symbols[static_cast<size_t>(native.decl)];
-				o << "\tstatic " << native.cxx << " decode_arg(" << index
-				  << "const " << abi
-				  << " &in, xport::ResultStorage &inputs) {\n\t\treturn "
-				  << (pointer ? "" : "*") << "xport::pin_callback_argument<"
-				  << pointee << ">(in, " << info << ", "
-				  << (pointer ? "true" : "false") << ", inputs, " << i - 1
-				  << ", xp_pin<" << cls << ">);\n\t}\n";
-				o << "\tstatic void encode_arg(" << index << native.cxx << " v, "
-				  << abi
+				const bool pointer = native.callback_handle == CallbackHandleForm::Pointer;
+				const std::string cls = m_.classes[static_cast<size_t>(native.decl)].cxx;
+				const std::string pointee = native.const_element ? "const " + cls : cls;
+				const std::string info = "&" + plan_.type_symbols[static_cast<size_t>(native.decl)];
+				o << "\tstatic " << native.cxx << " decode_arg(" << index << "const " << abi
+				  << " &in, xport::ResultStorage &inputs) {\n\t\treturn " << (pointer ? "" : "*")
+				  << "xport::pin_callback_argument<" << pointee << ">(in, " << info << ", "
+				  << (pointer ? "true" : "false") << ", inputs, " << i - 1 << ", xp_pin<" << cls
+				  << ">);\n\t}\n";
+				o << "\tstatic void encode_arg(" << index << native.cxx << " v, " << abi
 				  << " &out, xport::ResultStorage &strings) {\n\t\tout = "
 				     "xport::borrow_callback_argument("
-				  << (pointer ? "v" : "std::addressof(v)") << ", " << info
-				  << ", strings, " << i - 1 << ");\n\t}\n";
+				  << (pointer ? "v" : "std::addressof(v)") << ", " << info << ", strings, " << i - 1
+				  << ");\n\t}\n";
 				continue;
 			}
 
 			if (native.callback_handle == CallbackHandleForm::BorrowedResult) {
 				const auto &cls = m_.classes[static_cast<size_t>(native.decl)].cxx;
-				const std::string info =
-				    "&" + plan_.type_symbols[static_cast<size_t>(native.decl)];
-				o << "\tstatic " << native.cxx
-				  << " decode_result(const xp_callback_borrowed &in, "
+				const std::string info = "&" + plan_.type_symbols[static_cast<size_t>(native.decl)];
+				o << "\tstatic " << native.cxx << " decode_result(const xp_callback_borrowed &in, "
 				  << "xport::ResultStorage &, xport::ResultStorage "
 				     "&args) {\n\t\treturn "
-				  << "xport::read_borrowed_callback_result<"
-				  << (native.const_element ? "const " : "") << cls << ">(in, "
-				  << info << ", args.callback_parent(" << native.callback_parent
+				  << "xport::read_borrowed_callback_result<" << (native.const_element ? "const " : "")
+				  << cls << ">(in, " << info << ", args.callback_parent(" << native.callback_parent
 				  << "));\n\t}\n";
-				o << "\tstatic void encode_result(" << native.cxx
-				  << " v, xp_callback_borrowed &out, "
+				o << "\tstatic void encode_result(" << native.cxx << " v, xp_callback_borrowed &out, "
 				  << "xport::ResultStorage &strings, xport::ResultStorage "
 				     "&args) {\n\t\tout = "
 				  << "xport::write_borrowed_callback_result(v, " << info << ", "
-				  << native.callback_parent << ", args.callback_parent("
-				  << native.callback_parent << "), strings);\n\t}\n";
+				  << native.callback_parent << ", args.callback_parent(" << native.callback_parent
+				  << "), strings);\n\t}\n";
 				continue;
 			}
 
 			if (native.callback_handle) {
-				const std::string cls =
-				    m_.classes[static_cast<size_t>(native.decl)].cxx;
-				const std::string info =
-				    "&" + plan_.type_symbols[static_cast<size_t>(native.decl)];
-				const bool shared =
-				    native.callback_handle == CallbackHandleForm::Shared;
-				const bool value =
-				    native.callback_handle == CallbackHandleForm::Value;
+				const std::string cls = m_.classes[static_cast<size_t>(native.decl)].cxx;
+				const std::string info = "&" + plan_.type_symbols[static_cast<size_t>(native.decl)];
+				const bool shared = native.callback_handle == CallbackHandleForm::Shared;
+				const bool value = native.callback_handle == CallbackHandleForm::Value;
 				const char *take = [](CallbackHandleForm form) {
 					switch (form) {
 					case CallbackHandleForm::Value:
@@ -255,22 +229,19 @@ public:
 				  << " &out, xport::ResultStorage &strings, xport::ResultStorage "
 				     "&) {\n\t\tout = xport::own_callback_result<"
 				  << (shared ? "true" : "false") << ">("
-				  << (value ? "std::make_unique<" + cls +
-						  ">(std::move_if_noexcept(v))"
+				  << (value ? "std::make_unique<" + cls + ">(std::move_if_noexcept(v))"
 					    : "std::move(v)")
 				  << ", " << info << ", strings);\n\t}\n";
 				continue;
 			}
 
 			const char *result_args = i == 0 ? ", xport::ResultStorage &" : "";
-			o << "\tstatic " << native.cxx << " decode_" << role << "(" << index
-			  << "const " << abi
-			  << " &in, [[maybe_unused]] xport::ResultStorage &inputs" << result_args
-			  << ") {\n\t\treturn " << from_c(type, "in") << ";\n\t}\n";
-			o << "\tstatic void encode_" << role << "(" << index << native.cxx
-			  << " const &v, " << abi
-			  << " &out, [[maybe_unused]] xport::ResultStorage &strings" << result_args
-			  << ") {\n\t\t" << to_c(type, "v", "out") << "\n\t}\n";
+			o << "\tstatic " << native.cxx << " decode_" << role << "(" << index << "const " << abi
+			  << " &in, [[maybe_unused]] xport::ResultStorage &inputs" << result_args << ") {\n\t\treturn "
+			  << from_c(type, "in") << ";\n\t}\n";
+			o << "\tstatic void encode_" << role << "(" << index << native.cxx << " const &v, " << abi
+			  << " &out, [[maybe_unused]] xport::ResultStorage &strings" << result_args << ") {\n\t\t"
+			  << to_c(type, "v", "out") << "\n\t}\n";
 		}
 
 		o << "};\n";
@@ -278,8 +249,7 @@ public:
 		for (size_t i = 1; i < t.args.size(); i++)
 			abi.push_back(plan_.gad_type(t.args[i]).c_name);
 		o << "using " << codec << "_adaptor = xport::Callback<" << t.cxx << ", "
-		  << plan_.gad_type(t.args[0]).c_name << "(" << join(abi, ", ") << "), " << codec
-		  << ">;\n";
+		  << plan_.gad_type(t.args[0]).c_name << "(" << join(abi, ", ") << "), " << codec << ">;\n";
 	}
 
 	std::string from_c(int type, const std::string &expr) const {
@@ -291,8 +261,7 @@ public:
 		case Kind::Enum:
 			return "static_cast<" + t.cxx + ">(" + expr + ")";
 		case Kind::String:
-			return t.view ? "xport::view_of(" + expr + ")"
-				      : "std::string(xport::view_of(" + expr + "))";
+			return t.view ? "xport::view_of(" + expr + ")" : "std::string(xport::view_of(" + expr + "))";
 		case Kind::Struct:
 		case Kind::Optional:
 		case Kind::Pointer:
@@ -322,9 +291,8 @@ public:
 		switch (t.kind) {
 		case Kind::Scalar:
 			return out + " = " +
-			       (t.dtype == Dtype::Bool
-				    ? "static_cast<uint8_t>((" + value + ") ? 1 : 0)"
-				    : "static_cast<" + c_type(t.dtype) + ">(" + value + ")") +
+			       (t.dtype == Dtype::Bool ? "static_cast<uint8_t>((" + value + ") ? 1 : 0)"
+						       : "static_cast<" + c_type(t.dtype) + ">(" + value + ")") +
 			       ";";
 		case Kind::Enum:
 			return out + " = static_cast<int64_t>(" + value + ");";
@@ -337,17 +305,13 @@ public:
 		case Kind::Tuple:
 		case Kind::Array:
 		case Kind::Accessor:
-			return "to_c_" + std::to_string(type) + "(" + value + ", " + out +
-			       ", strings);";
+			return "to_c_" + std::to_string(type) + "(" + value + ", " + out + ", strings);";
 		case Kind::Callback:
 			return out + " = " + callback_converter(type) + "::to_c(" + value + ");";
 		case Kind::Class:
 			if (t.value_handle) {
-				return out +
-				       " = xport::own_callback_result<true>(std::make_shared<" +
-				       t.cxx + ">(" + value + "), &" +
-				       plan_.type_symbols[static_cast<size_t>(t.decl)] +
-				       ", strings);";
+				return out + " = xport::own_callback_result<true>(std::make_shared<" + t.cxx + ">(" +
+				       value + "), &" + plan_.type_symbols[static_cast<size_t>(t.decl)] + ", strings);";
 			}
 
 			std::unreachable();
@@ -362,9 +326,8 @@ public:
 		for (size_t i = 0; i < m_.types.size(); i++) {
 			const Type &t = m_.types[i];
 			if (plan_.gad_of[i] < 0 || t.callback_inout || t.borrowed_vector ||
-			    (t.kind != Kind::Struct && t.kind != Kind::Optional &&
-			     t.kind != Kind::Pointer && t.kind != Kind::Variant &&
-			     t.kind != Kind::Tuple && t.kind != Kind::Array &&
+			    (t.kind != Kind::Struct && t.kind != Kind::Optional && t.kind != Kind::Pointer &&
+			     t.kind != Kind::Variant && t.kind != Kind::Tuple && t.kind != Kind::Array &&
 			     t.kind != Kind::Accessor)) {
 				continue;
 			}
@@ -391,14 +354,12 @@ private:
 		const std::string c = plan_.gad_type(id).c_name;
 		const std::string n = std::to_string(id);
 		const std::string element_c = plan_.gad_type(pointee).c_name;
-		const std::string dtype = item.kind == Kind::Scalar
-					      ? "XP_" + upper_identifier(dtype_name(item.dtype))
-					      : "XP_RECORD";
+		const std::string dtype =
+		    item.kind == Kind::Scalar ? "XP_" + upper_identifier(dtype_name(item.dtype)) : "XP_RECORD";
 		const std::string arena = arena_of(ind);
 		const bool one = ind.extent == ExtentKind::One;
 		const std::string &pointer = t.cxx;
-		o << "\n[[maybe_unused]] static " << pointer << "\nfrom_c_" << n
-		  << "([[maybe_unused]] const " << c
+		o << "\n[[maybe_unused]] static " << pointer << "\nfrom_c_" << n << "([[maybe_unused]] const " << c
 		  << " &in, [[maybe_unused]] xport::ResultStorage &inputs) {\n";
 		if (one) {
 			o << "\tif (in.has_value == 0) {\n";
@@ -410,10 +371,8 @@ private:
 				     "that is never null was null\" };\n";
 			}
 
-			o << "\t}\n\tauto *value = " << arena << ".allocate<" << item.cxx
-			  << ">(1);\n"
-			  << "\t*value = " << from_c(pointee, "in.value")
-			  << ";\n\treturn value;\n}\n";
+			o << "\t}\n\tauto *value = " << arena << ".allocate<" << item.cxx << ">(1);\n"
+			  << "\t*value = " << from_c(pointee, "in.value") << ";\n\treturn value;\n}\n";
 		} else {
 			const bool nul = ind.extent == ExtentKind::NulTerminated;
 			o << "\tconst size_t count = xport::array_size(in, " << dtype << ");\n";
@@ -421,11 +380,9 @@ private:
 				o << "\txport::check_extent(count, " << ind.count << ");\n";
 			}
 
-			o << "\tauto *data = " << arena << ".allocate<" << item.cxx << ">(count"
-			  << (nul ? " + 1" : "")
+			o << "\tauto *data = " << arena << ".allocate<" << item.cxx << ">(count" << (nul ? " + 1" : "")
 			  << ");\n\tfor (size_t i = 0; i < count; ++i) {\n\t\tdata[i] = "
-			  << from_c(pointee, "xport::array_element<" + element_c + ">(in, i)")
-			  << ";\n";
+			  << from_c(pointee, "xport::array_element<" + element_c + ">(in, i)") << ";\n";
 			if (nul) {
 				o << "\t\tif (data[i] == static_cast<" << item.cxx
 				  << ">(0)) {\n\t\t\tthrow xport::Failure { "
@@ -438,14 +395,12 @@ private:
 		}
 
 		if (!one) {
-			o << "\n[[maybe_unused]] static void to_c_" << n << "_n(" << pointer
-			  << " v, size_t count, " << c
-			  << " &out, xport::ResultStorage &strings);\n";
+			o << "\n[[maybe_unused]] static void to_c_" << n << "_n(" << pointer << " v, size_t count, "
+			  << c << " &out, xport::ResultStorage &strings);\n";
 		}
 
-		o << "\n[[maybe_unused]] static void\nto_c_" << n << "([[maybe_unused]] " << pointer
-		  << " const &v, " << c
-		  << " &out, [[maybe_unused]] xport::ResultStorage &strings) {\n";
+		o << "\n[[maybe_unused]] static void\nto_c_" << n << "([[maybe_unused]] " << pointer << " const &v, "
+		  << c << " &out, [[maybe_unused]] xport::ResultStorage &strings) {\n";
 		if (one) {
 			if (!ind.nullable) {
 				o << "\tif (v == nullptr) throw xport::Failure { "
@@ -468,18 +423,15 @@ private:
 		if (ind.extent == ExtentKind::Count) {
 			o << "\tcount = " << ind.count << ";\n";
 		} else if (ind.extent == ExtentKind::NulTerminated) {
-			o << "\twhile (v[count] != static_cast<" << item.cxx
-			  << ">(0)) {\n\t\t++count;\n\t}\n";
+			o << "\twhile (v[count] != static_cast<" << item.cxx << ">(0)) {\n\t\t++count;\n\t}\n";
 		}
 
 		o << "\tto_c_" << n << "_n(v, count, out, strings);\n}\n";
-		o << "\n[[maybe_unused]] static void\nto_c_" << n << "_n(" << pointer
-		  << " v, size_t count, " << c
+		o << "\n[[maybe_unused]] static void\nto_c_" << n << "_n(" << pointer << " v, size_t count, " << c
 		  << " &out, xport::ResultStorage &strings) {\n\tauto *data = "
 		     "strings.allocate<"
 		  << element_c << ">(count);\n\tfor (size_t i = 0; i < count; ++i) {\n\t\t"
-		  << to_c(pointee, "v[i]", "data[i]")
-		  << "\n\t}\n\tout = xport::collection_array(data, count, " << dtype
+		  << to_c(pointee, "v[i]", "data[i]") << "\n\t}\n\tout = xport::collection_array(data, count, " << dtype
 		  << ", strings);\n}\n";
 	}
 
@@ -490,19 +442,16 @@ private:
 		if (item.kind == Kind::Class) {
 			const bool shared = item.container == "shared_ptr";
 			const ClassDecl &cls = m_.classes[static_cast<size_t>(item.decl)];
-			const std::string info =
-			    "&" + plan_.type_symbols[static_cast<size_t>(item.decl)];
-			o << "\n[[maybe_unused]] static " << t.cxx << " from_c_" << id << "(const "
-			  << c << " &in, xport::ResultStorage &) {\n\t" << t.cxx
+			const std::string info = "&" + plan_.type_symbols[static_cast<size_t>(item.decl)];
+			o << "\n[[maybe_unused]] static " << t.cxx << " from_c_" << id << "(const " << c
+			  << " &in, xport::ResultStorage &) {\n\t" << t.cxx
 			  << " result;\n\tconst size_t size = "
 			     "xport::accessor_size(in);\n\tresult.reserve(size);\n"
 			  << "\tfor (size_t i = 0; i < size; ++i) {\n"
-			  << "\t\tresult.push_back(xport::"
-			  << (shared ? "take_shared" : "take_value") << "<" << cls.cxx
+			  << "\t\tresult.push_back(xport::" << (shared ? "take_shared" : "take_value") << "<" << cls.cxx
 			  << ">(xport::accessor_element<xp_handle>(in, i), " << info
 			  << "));\n\t}\n\treturn result;\n}\n"
-			  << "\n[[maybe_unused]] static void to_c_" << id << "(const " << t.cxx
-			  << " &v, " << c
+			  << "\n[[maybe_unused]] static void to_c_" << id << "(const " << t.cxx << " &v, " << c
 			  << " &out, xport::ResultStorage &storage) {\n\tout = "
 			     "xport::handle_accessor<"
 			  << (shared ? "true" : "false") << ">(v, " << info << ", storage);\n}\n";
@@ -513,25 +462,19 @@ private:
 		const bool accessor = t.kind == Kind::Accessor;
 		const bool span = t.container == "span";
 		const bool map = t.container == "map" || t.container == "unordered_map";
-		const std::string dtype = item.kind == Kind::Scalar
-					      ? "XP_" + upper_identifier(dtype_name(item.dtype))
-					      : "XP_RECORD";
-		o << "\n[[maybe_unused]] static "
-		  << (span ? "std::vector<" + item.cxx + ">" : t.cxx) << "\nfrom_c_" << id
-		  << "(const " << c << " &in, [[maybe_unused]] xport::ResultStorage &inputs) {\n";
+		const std::string dtype =
+		    item.kind == Kind::Scalar ? "XP_" + upper_identifier(dtype_name(item.dtype)) : "XP_RECORD";
+		o << "\n[[maybe_unused]] static " << (span ? "std::vector<" + item.cxx + ">" : t.cxx) << "\nfrom_c_"
+		  << id << "(const " << c << " &in, [[maybe_unused]] xport::ResultStorage &inputs) {\n";
 		o << "\tconst size_t count = "
-		  << (accessor ? "xport::accessor_size(in)"
-			       : "xport::array_size(in, " + dtype + ")")
-		  << ";\n";
+		  << (accessor ? "xport::accessor_size(in)" : "xport::array_size(in, " + dtype + ")") << ";\n";
 		if (t.extent) {
 			o << "\txport::check_extent(count, " << *t.extent << ");\n";
 		}
 
 		o << "\t" << (span ? "std::vector<" + item.cxx + ">" : t.cxx) << " result {};\n";
-		if ((span || t.container == "vector") && item.kind == Kind::Scalar &&
-		    item.dtype != Dtype::Bool) {
-			o << "\tif (const auto *data = xport::array_data<" << item.cxx << ", "
-			  << element_c
+		if ((span || t.container == "vector") && item.kind == Kind::Scalar && item.dtype != Dtype::Bool) {
+			o << "\tif (const auto *data = xport::array_data<" << item.cxx << ", " << element_c
 			  << ">(in)) {\n\t\tresult.assign(data, data + count);\n\t\treturn "
 			     "result;\n\t}\n";
 		}
@@ -542,8 +485,7 @@ private:
 
 		o << "\tfor (size_t i = 0; i < count; ++i) {\n";
 		const std::string read =
-		    (accessor ? "xport::accessor_element<" : "xport::array_element<") + element_c +
-		    ">(in, i)";
+		    (accessor ? "xport::accessor_element<" : "xport::array_element<") + element_c + ">(in, i)";
 		o << "\t\tauto item = " << from_c(element, read) << ";\n";
 		if (map || t.container == "set") {
 			o << "\t\tif (!result.insert(std::move(item)).second) {\n"
@@ -556,15 +498,15 @@ private:
 		}
 
 		o << "\t}\n\treturn result;\n}\n";
-		o << "\n[[maybe_unused]] static void\nto_c_" << id << "(const " << t.cxx << " &v, "
-		  << c << " &out, xport::ResultStorage &strings) {\n";
+		o << "\n[[maybe_unused]] static void\nto_c_" << id << "(const " << t.cxx << " &v, " << c
+		  << " &out, xport::ResultStorage &strings) {\n";
 		o << "\tauto *data = strings.allocate<" << element_c << ">(v.size());\n";
 		if (!accessor && item.kind == Kind::Scalar && item.dtype == Dtype::F64) {
 			o << "\tif (!v.empty()) {\n\t\t::memcpy(data, v.data(), v.size() * "
 			     "sizeof(*data));\n\t}\n";
 		} else {
-			o << "\tsize_t i = 0;\n\tfor (const auto &item : v) {\n\t\t"
-			  << to_c(element, "item", "data[i]") << "\n\t\t++i;\n\t}\n";
+			o << "\tsize_t i = 0;\n\tfor (const auto &item : v) {\n\t\t" << to_c(element, "item", "data[i]")
+			  << "\n\t\t++i;\n\t}\n";
 		}
 
 		o << "\tout = "
@@ -587,8 +529,7 @@ private:
 
 		const std::string c = plan_.gad_type(id).c_name;
 		const std::string n = std::to_string(id);
-		o << "\n[[maybe_unused]] static " << t.cxx << "\nfrom_c_" << n
-		  << "([[maybe_unused]] const " << c
+		o << "\n[[maybe_unused]] static " << t.cxx << "\nfrom_c_" << n << "([[maybe_unused]] const " << c
 		  << " &in, [[maybe_unused]] xport::ResultStorage &inputs) {\n";
 		switch (t.kind) {
 		case Kind::Struct: {
@@ -605,14 +546,12 @@ private:
 			const auto &inner = m_.types[static_cast<size_t>(t.args[0])];
 			if (t.container == "shared_handle") {
 				o << "\treturn in.has_value != 0 ? xport::take_shared<" << inner.cxx
-				  << ">(in.value.value, &"
-				  << plan_.type_symbols[static_cast<size_t>(inner.decl)]
+				  << ">(in.value.value, &" << plan_.type_symbols[static_cast<size_t>(inner.decl)]
 				  << ") : " << t.cxx << "();\n";
 			} else {
-				const std::string construct =
-				    t.container == "shared_const_collection"
-					? "std::make_shared<const " + inner.cxx + ">"
-					: t.cxx;
+				const std::string construct = t.container == "shared_const_collection"
+								  ? "std::make_shared<const " + inner.cxx + ">"
+								  : t.cxx;
 				o << "\treturn in.has_value != 0 ? " << construct << "("
 				  << from_c(t.args[0], "in.value") << ") : " << t.cxx << "();\n";
 			}
@@ -622,9 +561,8 @@ private:
 		case Kind::Variant:
 			o << "\tswitch (in.index) {\n";
 			for (size_t a = 0; a < t.args.size(); a++) {
-				o << "\tcase " << a << ":\n\t\treturn " << t.cxx
-				  << "(std::in_place_index<" << a << ">, "
-				  << from_c(t.args[a], "in.value.v" + std::to_string(a)) << ");\n";
+				o << "\tcase " << a << ":\n\t\treturn " << t.cxx << "(std::in_place_index<" << a
+				  << ">, " << from_c(t.args[a], "in.value.v" + std::to_string(a)) << ");\n";
 			}
 
 			o << "\tdefault:\n\t\tthrow xport::Failure { XP_ERR_INVALID_ARGUMENT, "
@@ -643,9 +581,8 @@ private:
 			break;
 		}
 
-		o << "}\n\n[[maybe_unused]] static void\nto_c_" << n << "([[maybe_unused]] "
-		  << t.cxx << " const &v, " << c
-		  << " &out, [[maybe_unused]] xport::ResultStorage &strings) {\n";
+		o << "}\n\n[[maybe_unused]] static void\nto_c_" << n << "([[maybe_unused]] " << t.cxx << " const &v, "
+		  << c << " &out, [[maybe_unused]] xport::ResultStorage &strings) {\n";
 		o << "\tout = " << c << " {};\n";
 		switch (t.kind) {
 		case Kind::Struct: {
@@ -661,8 +598,7 @@ private:
 			if (t.container == "shared_handle") {
 				const auto &inner = m_.types[static_cast<size_t>(t.args[0])];
 				o << "out.value = xport::own_callback_result<true>(v, &"
-				  << plan_.type_symbols[static_cast<size_t>(inner.decl)]
-				  << ", strings);";
+				  << plan_.type_symbols[static_cast<size_t>(inner.decl)] << ", strings);";
 			} else {
 				o << to_c(t.args[0], "*v", "out.value");
 			}
@@ -742,8 +678,7 @@ std::string constraint_literal(const Type &type, const std::string &value) {
 	case Dtype::U64:
 		return value + "ULL";
 	default:
-		return value == "-9223372036854775808" ? "(-9223372036854775807LL - 1)"
-						       : value + "LL";
+		return value == "-9223372036854775808" ? "(-9223372036854775807LL - 1)" : value + "LL";
 	}
 }
 
@@ -755,18 +690,14 @@ class FunctionBody {
 	const Shape shape_;
 	std::ostringstream body_;
 
-	std::string class_cxx(int owner) const {
-		return m_.classes[static_cast<size_t>(owner)].cxx;
-	}
+	std::string class_cxx(int owner) const { return m_.classes[static_cast<size_t>(owner)].cxx; }
 
 	std::string type_info_of(int class_type) const {
-		return "&" + plan_.type_symbols[static_cast<size_t>(
-				 m_.types[static_cast<size_t>(class_type)].decl)];
+		return "&" + plan_.type_symbols[static_cast<size_t>(m_.types[static_cast<size_t>(class_type)].decl)];
 	}
 
 	bool is_parent_parameter(size_t i) const {
-		return f_.ret.access.own == Own::Borrowed &&
-		       f_.ret.access.parent == ParentKind::Param &&
+		return f_.ret.access.own == Own::Borrowed && f_.ret.access.parent == ParentKind::Param &&
 		       f_.ret.access.parent_param == static_cast<int>(i) + is_member(f_);
 	}
 
@@ -788,8 +719,7 @@ class FunctionBody {
 
 			switch (p.use.form) {
 			case Form::Value:
-				line("auto " + v + " = xport::take_value<" + cls + ">(" + a + ", " +
-				     info + ");");
+				line("auto " + v + " = xport::take_value<" + cls + ">(" + a + ", " + info + ");");
 				return "std::move_if_noexcept(" + v + ")";
 			case Form::ConstLRef:
 			case Form::LRef:
@@ -798,41 +728,32 @@ class FunctionBody {
 				      : p.use.access.writable ? ");"
 							      : ", false);"));
 				keep_alive(p, v);
-				return p.use.access.writable ? "*" + v
-							     : "std::as_const(*" + v + ")";
+				return p.use.access.writable ? "*" + v : "std::as_const(*" + v + ")";
 			case Form::ConstPointer:
 			case Form::Pointer:
-				line(
-				    "auto " + v +
-				    (p.use.access.nullable ? " = xp_pin_nullable<" : " = xp_pin<") +
-				    cls + ">(" + a + ", " + info +
-				    (is_parent_parameter(i)  ? access + track + ");"
-				     : p.use.access.writable ? ");"
-							     : ", false);"));
+				line("auto " + v + (p.use.access.nullable ? " = xp_pin_nullable<" : " = xp_pin<") +
+				     cls + ">(" + a + ", " + info +
+				     (is_parent_parameter(i)  ? access + track + ");"
+				      : p.use.access.writable ? ");"
+							      : ", false);"));
 				keep_alive(p, v);
-				return p.use.access.writable
-					   ? v + ".ptr"
-					   : "static_cast<const " + cls + " *>(" + v + ".ptr)";
+				return p.use.access.writable ? v + ".ptr"
+							     : "static_cast<const " + cls + " *>(" + v + ".ptr)";
 			case Form::UniquePtr:
-				line("auto " + v + " = xport::take_unique<" + cls + ">(" + a +
-				     ", " + info + ");");
+				line("auto " + v + " = xport::take_unique<" + cls + ">(" + a + ", " + info + ");");
 				return "std::move(" + v + ")";
 			case Form::SharedPtr:
-				line("auto " + v + " = xport::take_shared<" + cls + ">(" + a +
-				     ", " + info + ");");
+				line("auto " + v + " = xport::take_shared<" + cls + ">(" + a + ", " + info + ");");
 				return v;
 			case Form::WeakPtr:
-				line("auto " + v + " = xport::take_weak<" + cls + ">(" + a + ", " +
-				     info + ");");
+				line("auto " + v + " = xport::take_weak<" + cls + ">(" + a + ", " + info + ");");
 				return v;
 			}
 		}
 
 		if (p.dir != Dir::In) { // declared with the outputs
 			const std::string out = "o" + std::to_string(i);
-			return is_pointer(p.use.form)
-				   ? "(" + out + " ? std::addressof(*" + out + ") : nullptr)"
-				   : out;
+			return is_pointer(p.use.form) ? "(" + out + " ? std::addressof(*" + out + ") : nullptr)" : out;
 		}
 
 		if (t.container == "span") {
@@ -843,16 +764,14 @@ class FunctionBody {
 
 			const Type &item = m_.types[static_cast<size_t>(t.args[0])];
 			const auto dtype = "XP_" + upper_identifier(dtype_name(item.dtype));
-			line("const size_t count" + v + " = xport::array_size(" + a + ", " + dtype +
-			     ");");
+			line("const size_t count" + v + " = xport::array_size(" + a + ", " + dtype + ");");
 			if (t.extent) {
-				line("xport::check_extent(count" + v + ", " +
-				     std::to_string(*t.extent) + ");");
+				line("xport::check_extent(count" + v + ", " + std::to_string(*t.extent) + ");");
 			}
 
 			line("std::vector<" + item.cxx + "> " + v + ";");
-			line("auto *data" + v + " = xport::array_data<" + item.cxx + ", " +
-			     c_type(item.dtype) + ">(" + a + ");");
+			line("auto *data" + v + " = xport::array_data<" + item.cxx + ", " + c_type(item.dtype) + ">(" +
+			     a + ");");
 			line("if (data" + v + " == nullptr && count" + v + " != 0) {");
 			line("\t" + v + " = " + convert_.from_c(p.use.type, a) + ";");
 			line("\tdata" + v + " = " + v + ".data();");
@@ -888,10 +807,9 @@ class FunctionBody {
 				return "xport::accessor_size(" + value + ")";
 			default: {
 				const Type &element = m_.types[static_cast<size_t>(type.args[0])];
-				const std::string dtype =
-				    element.kind == Kind::Scalar
-					? "XP_" + upper_identifier(dtype_name(element.dtype))
-					: "XP_RECORD";
+				const std::string dtype = element.kind == Kind::Scalar
+							      ? "XP_" + upper_identifier(dtype_name(element.dtype))
+							      : "XP_RECORD";
 				return "xport::array_size(" + value + ", " + dtype + ")";
 			}
 			}
@@ -909,15 +827,12 @@ class FunctionBody {
 			case ConstraintKind::OneOf: {
 				std::vector<std::string> alternatives;
 				for (const auto &v : c.values) {
-					const std::string expected =
-					    type.kind == Kind::String
-						? "std::string_view(" + cpp_string(v) + ", " +
-						      std::to_string(v.size()) + ")"
-						: constraint_literal(type, v);
+					const std::string expected = type.kind == Kind::String
+									 ? "std::string_view(" + cpp_string(v) + ", " +
+									       std::to_string(v.size()) + ")"
+									 : constraint_literal(type, v);
 					alternatives.push_back(
-					    (type.kind == Kind::String
-						 ? "xport::view_of(" + value + ")"
-						 : value) +
+					    (type.kind == Kind::String ? "xport::view_of(" + value + ")" : value) +
 					    " == " + expected);
 				}
 
@@ -932,9 +847,7 @@ class FunctionBody {
 				if (c.values[0] == c.values[1]) {
 					test = "length == " + c.values[0] + "ULL";
 				} else {
-					test = (c.values[0] == "0"
-						    ? ""
-						    : "length >= " + c.values[0] + "ULL && ") +
+					test = (c.values[0] == "0" ? "" : "length >= " + c.values[0] + "ULL && ") +
 					       "length <= " + c.values[1] + "ULL";
 				}
 
@@ -943,8 +856,7 @@ class FunctionBody {
 				test = "std::isfinite(" + value + ")";
 				break;
 			case ConstraintKind::NonNull:
-				test = value + (type.kind == Kind::Optional ? ".has_value != 0"
-									    : ".fn != nullptr");
+				test = value + (type.kind == Kind::Optional ? ".has_value != 0" : ".fn != nullptr");
 				break;
 			}
 
@@ -974,15 +886,13 @@ class FunctionBody {
 	}
 
 	bool pins_in_object() const {
-		return std::ranges::any_of(f_.params, [](const Parameter &p) {
-			return p.use.lifetime == Lifetime::Object;
-		});
+		return std::ranges::any_of(f_.params,
+					   [](const Parameter &p) { return p.use.lifetime == Lifetime::Object; });
 	}
 
 	bool pins_forever() const {
-		return std::ranges::any_of(f_.params, [](const Parameter &p) {
-			return p.use.lifetime == Lifetime::Program;
-		});
+		return std::ranges::any_of(f_.params,
+					   [](const Parameter &p) { return p.use.lifetime == Lifetime::Program; });
 	}
 
 	std::string call(const std::vector<std::string> &args) const {
@@ -1003,26 +913,22 @@ class FunctionBody {
 				return name + native + "(" + joined + ")";
 			}
 
-			return "(static_cast<" + f_.pointer_type + ">(&" + name + native + "))(" +
-			       joined + ")";
+			return "(static_cast<" + f_.pointer_type + ">(&" + name + native + "))(" + joined + ")";
 		}
 		case FunctionKind::Ctor:
 			if (f_.override_constructor) {
 				const auto &owner = m_.classes[static_cast<size_t>(f_.owner)];
-				const auto split =
-				    args.end() - static_cast<ptrdiff_t>(owner.overrides.size());
+				const auto split = args.end() - static_cast<ptrdiff_t>(owner.overrides.size());
 				std::vector<std::string> reordered(split, args.end());
 				reordered.insert(reordered.end(), args.begin(), split);
-				return "std::unique_ptr<" + owner.cxx +
-				       ">(std::make_unique<xp_override_" +
-				       std::to_string(f_.owner) + ">(" + join(reordered, ", ") +
-				       "))";
+				return "std::unique_ptr<" + owner.cxx + ">(std::make_unique<xp_override_" +
+				       std::to_string(f_.owner) + ">(" + join(reordered, ", ") + "))";
 			}
 
 			return "xport::construct<" + class_cxx(f_.owner) + ">(" + joined + ")";
 		case FunctionKind::Method:
-			return "((*me).*static_cast<" + f_.pointer_type + ">(&" +
-			       class_cxx(f_.owner) + "::" + native + "))(" + joined + ")";
+			return "((*me).*static_cast<" + f_.pointer_type + ">(&" + class_cxx(f_.owner) + "::" + native +
+			       "))(" + joined + ")";
 		case FunctionKind::Getter:
 			return "me->" + f_.name;
 		case FunctionKind::Setter:
@@ -1034,8 +940,7 @@ class FunctionBody {
 
 public:
 	FunctionBody(const Plan &plan, const Convert &convert, const Function &f)
-	    : plan_(plan), m_(plan.model()), f_(f), convert_(convert),
-	      shape_{plan, plan.model(), f} {}
+	    : plan_(plan), m_(plan.model()), f_(f), convert_(convert), shape_{plan, plan.model(), f} {}
 
 	std::string text() {
 		line("[[maybe_unused]] xport::ResultStorage inputs;");
@@ -1056,17 +961,14 @@ public:
 
 		if (is_member(f_)) {
 			const std::string cls = class_cxx(f_.owner);
-			const bool track =
-			    (shape_.kind_of(f_.ret.type) == Kind::Class ||
-			     m_.types[static_cast<size_t>(f_.ret.type)].borrowed_vector) &&
-			    f_.ret.access.own == Own::Borrowed &&
-			    f_.ret.access.parent == ParentKind::Self;
+			const bool track = (shape_.kind_of(f_.ret.type) == Kind::Class ||
+					    m_.types[static_cast<size_t>(f_.ret.type)].borrowed_vector) &&
+					   f_.ret.access.own == Own::Borrowed &&
+					   f_.ret.access.parent == ParentKind::Self;
 			line("auto me = xp_pin<" + cls + ">(self, &" +
 			     plan_.type_symbols[static_cast<size_t>(f_.owner)] +
-			     (receiver_of(f_).access.writable ? ", true" : ", false") +
-			     (track ? ", true);" : ");"));
-			if ((retains_in_object() || pins_in_object()) &&
-			    f_.kind == FunctionKind::Method) {
+			     (receiver_of(f_).access.writable ? ", true" : ", false") + (track ? ", true);" : ");"));
+			if ((retains_in_object() || pins_in_object()) && f_.kind == FunctionKind::Method) {
 				// Checked before the call: afterwards the provider may already hold
 				// the pointers.
 				line("if (me.retained == nullptr) {");
@@ -1086,12 +988,10 @@ public:
 		const bool box = shape_.has_box();
 		for (size_t i = 0; i < f_.params.size(); i++) {
 			const Type &t = m_.types[static_cast<size_t>(f_.params[i].use.type)];
-			if (t.kind == Kind::Pointer &&
-			    t.indirection.extent == ExtentKind::FromParam &&
+			if (t.kind == Kind::Pointer && t.indirection.extent == ExtentKind::FromParam &&
 			    takes_input(f_.params[i])) {
-				line("xport::check_covers(xport::array_size(a" + std::to_string(i) +
-				     ", " + dtype_of(t) + "), a" +
-				     std::to_string(t.indirection.param) + ");");
+				line("xport::check_covers(xport::array_size(a" + std::to_string(i) + ", " +
+				     dtype_of(t) + "), a" + std::to_string(t.indirection.param) + ");");
 			}
 		}
 
@@ -1108,15 +1008,13 @@ public:
 				const std::string index = std::to_string(i);
 				const Type &item = m_.types[static_cast<size_t>(t.args[0])];
 				if (p.dir == Dir::Out) {
-					line(t.cxx + " o" + index + " = inputs.allocate<" +
-					     item.cxx + ">(1);");
+					line(t.cxx + " o" + index + " = inputs.allocate<" + item.cxx + ">(1);");
 				} else {
-					line(t.cxx + " o" + index + " = " +
-					     convert_.from_c(p.use.type, "a" + index) + ";");
+					line(t.cxx + " o" + index + " = " + convert_.from_c(p.use.type, "a" + index) +
+					     ";");
 					if (t.indirection.extent != ExtentKind::One) {
-						line("const size_t n" + index +
-						     " = xport::array_size(a" + index + ", " +
-						     dtype_of(t) + ");");
+						line("const size_t n" + index + " = xport::array_size(a" + index +
+						     ", " + dtype_of(t) + ");");
 					}
 				}
 
@@ -1125,17 +1023,14 @@ public:
 
 			if (t.container == "span") {
 				const auto index = std::to_string(i);
-				line("auto storage" + index + " = " +
-				     convert_.from_c(p.use.type, "a" + index) + ";");
-				line(t.cxx + " o" + index + "(storage" + index +
-				     ".data(), storage" + index + ".size());");
+				line("auto storage" + index + " = " + convert_.from_c(p.use.type, "a" + index) + ";");
+				line(t.cxx + " o" + index + "(storage" + index + ".data(), storage" + index +
+				     ".size());");
 				continue;
 			}
 
 			const std::string init =
-			    p.dir == Dir::InOut
-				? convert_.from_c(p.use.type, "a" + std::to_string(i))
-				: t.cxx + " {}";
+			    p.dir == Dir::InOut ? convert_.from_c(p.use.type, "a" + std::to_string(i)) : t.cxx + " {}";
 			line(t.cxx + " o" + std::to_string(i) + " = " + init + ";");
 		}
 
@@ -1162,8 +1057,7 @@ public:
 
 		const std::string expression = call(args);
 		const auto result_kind = shape_.kind_of(f_.ret.type);
-		const bool deferred_result =
-		    result_kind == Kind::Class || result_kind == Kind::Callback;
+		const bool deferred_result = result_kind == Kind::Class || result_kind == Kind::Callback;
 		if (deferred_result) {
 			line("decltype(auto) result = (" + expression + ");");
 		} else {
@@ -1176,11 +1070,10 @@ public:
 			if (gives_output(p)) {
 				const std::string index = std::to_string(i);
 				const Type &t = m_.types[static_cast<size_t>(p.use.type)];
-				if (t.kind == Kind::Pointer &&
-				    t.indirection.extent != ExtentKind::One) {
+				if (t.kind == Kind::Pointer && t.indirection.extent != ExtentKind::One) {
 					// A buffer comes back with the length it went in with.
-					line("to_c_" + std::to_string(p.use.type) + "_n(o" + index +
-					     ", n" + index + ", *out" + index + ", strings);");
+					line("to_c_" + std::to_string(p.use.type) + "_n(o" + index + ", n" + index +
+					     ", *out" + index + ", strings);");
 					continue;
 				}
 
@@ -1192,8 +1085,7 @@ public:
 		if (deferred_result) {
 			const auto &use = f_.ret;
 			if (result_kind == Kind::Class && !use.access.nullable &&
-			    (is_pointer(use.form) || use.form == Form::UniquePtr ||
-			     use.form == Form::SharedPtr)) {
+			    (is_pointer(use.form) || use.form == Form::UniquePtr || use.form == Form::SharedPtr)) {
 				line("if (!result) throw xport::Failure { XP_ERR_NULL_DEREF, "
 				     "\"provider returned a null handle\" };");
 			}
@@ -1225,8 +1117,7 @@ public:
 
 private:
 	static std::string dtype_of_scalar(const Type &item) {
-		return item.kind == Kind::Scalar ? "XP_" + upper_identifier(dtype_name(item.dtype))
-						 : "XP_RECORD";
+		return item.kind == Kind::Scalar ? "XP_" + upper_identifier(dtype_name(item.dtype)) : "XP_RECORD";
 	}
 
 	std::string dtype_of(const Type &pointer) const {
@@ -1244,9 +1135,8 @@ private:
 	}
 
 	bool retains_in_object() const {
-		return std::ranges::any_of(f_.params, [&](const Parameter &p) {
-			return holds_object_storage(p.use.type);
-		});
+		return std::ranges::any_of(f_.params,
+					   [&](const Parameter &p) { return holds_object_storage(p.use.type); });
 	}
 
 	void emit_call(const std::string &expression) {
@@ -1258,12 +1148,10 @@ private:
 
 		if (r.borrowed_vector) {
 			const auto &item = m_.types[static_cast<size_t>(r.args[0])];
-			const std::string accessor = item.container == "shared_ptr"
-							 ? "xport::handle_accessor<true>"
-							 : "xport::borrowed_accessor";
+			const std::string accessor = item.container == "shared_ptr" ? "xport::handle_accessor<true>"
+										    : "xport::borrowed_accessor";
 			line("*out = " + accessor + "(" + expression + ", &" +
-			     plan_.type_symbols[static_cast<size_t>(item.decl)] +
-			     ", strings, me.source, " +
+			     plan_.type_symbols[static_cast<size_t>(item.decl)] + ", strings, me.source, " +
 			     (f_.ret.access.writable ? "me.writable" : "false") + ");");
 			return;
 		}
@@ -1274,10 +1162,8 @@ private:
 			if (f_.ret.access.parent == ParentKind::Self) {
 				parent_pin = "me";
 			} else if (f_.ret.access.parent == ParentKind::Param) {
-				parent_pin = "p" + std::to_string(f_.ret.access.parent_param -
-								  is_member(f_));
-				const std::string check =
-				    is_pointer(f_.ret.form) ? " && " + expression : "";
+				parent_pin = "p" + std::to_string(f_.ret.access.parent_param - is_member(f_));
+				const std::string check = is_pointer(f_.ret.form) ? " && " + expression : "";
 				line("if (!" + parent_pin + ".source" + check +
 				     ") throw xport::Failure { "
 				     "XP_ERR_INVALID_ARGUMENT, \"borrowed result has no live "
@@ -1285,14 +1171,11 @@ private:
 				     "};");
 			}
 
-			const std::string parent =
-			    parent_pin.empty() ? "{}" : parent_pin + ".source";
+			const std::string parent = parent_pin.empty() ? "{}" : parent_pin + ".source";
 			const std::string writable = !f_.ret.access.writable ? "false"
-						     : parent_pin.empty()
-							 ? "true"
-							 : parent_pin + ".writable";
-			const std::string borrow =
-			    ", " + info + ", " + parent + ", " + writable + ");";
+						     : parent_pin.empty()    ? "true"
+									     : parent_pin + ".writable";
+			const std::string borrow = ", " + info + ", " + parent + ", " + writable + ");";
 			switch (f_.ret.form) {
 			case Form::Value:
 				line("*out = xport::new_value(" + expression + ", " + info + ");");
@@ -1300,8 +1183,7 @@ private:
 			case Form::UniquePtr:
 				line("*out = xport::new_owned(" + expression + ", " + info + ");");
 				if (f_.kind == FunctionKind::Ctor && retains_in_object()) {
-					line("xport::retain_in<" + class_cxx(f_.owner) +
-					     ">(*out, std::move(inputs));");
+					line("xport::retain_in<" + class_cxx(f_.owner) + ">(*out, std::move(inputs));");
 				}
 
 				if (f_.kind == FunctionKind::Ctor && pins_in_object()) {
@@ -1318,14 +1200,13 @@ private:
 				break;
 			case Form::LRef:
 			case Form::ConstLRef:
-				line("*out = xport::new_borrowed(std::addressof(" + expression +
-				     ")" + borrow);
+				line("*out = xport::new_borrowed(std::addressof(" + expression + ")" + borrow);
 				break;
 			case Form::Pointer:
 			case Form::ConstPointer:
 				if (f_.ret.access.own == Own::Owned) {
-					line("*out = xport::new_owned(std::unique_ptr<" + r.cxx +
-					     ">(" + expression + "), " + info + ");");
+					line("*out = xport::new_owned(std::unique_ptr<" + r.cxx + ">(" + expression +
+					     "), " + info + ");");
 				} else {
 					line("*out = xport::new_borrowed(" + expression + borrow);
 				}
@@ -1352,37 +1233,32 @@ void emit_overrides(std::ostringstream &o, const Extraction &model) {
 		o << "\nclass " << name << " final : public " << cls.cxx << " {\n"
 		  << "\tusing Base = " << cls.cxx << ";\n";
 		for (size_t j = 0; j < cls.overrides.size(); j++) {
-			const auto &type =
-			    model.types[static_cast<size_t>(cls.overrides[j].callback_type)];
+			const auto &type = model.types[static_cast<size_t>(cls.overrides[j].callback_type)];
 			const std::string index = std::to_string(j);
 			o << "\t" << type.cxx << " callback" << index << "_;\n";
 			callbacks.push_back(type.cxx + " callback" + index);
-			initialize.push_back("callback" + index + "_(std::move(callback" + index +
-					     "))");
+			initialize.push_back("callback" + index + "_(std::move(callback" + index + "))");
 		}
 
-		o << "\npublic:\n\ttemplate <class... Args>\n\t" << name << "("
-		  << join(callbacks, ", ")
-		  << ", Args &&...args)\n\t    : Base(std::forward<Args>(args)...), "
-		  << join(initialize, ", ") << " {}\n";
+		o << "\npublic:\n\ttemplate <class... Args>\n\t" << name << "(" << join(callbacks, ", ")
+		  << ", Args &&...args)\n\t    : Base(std::forward<Args>(args)...), " << join(initialize, ", ")
+		  << " {}\n";
 		for (size_t j = 0; j < cls.overrides.size(); j++) {
 			const auto &entry = cls.overrides[j];
 			const auto &type = model.types[static_cast<size_t>(entry.callback_type)];
 			std::vector<std::string> formals, args;
 			for (size_t k = 1; k < type.args.size(); k++) {
 				args.push_back("arg" + std::to_string(k));
-				formals.push_back(
-				    model.types[static_cast<size_t>(type.args[k])].cxx + " " +
-				    args.back());
+				formals.push_back(model.types[static_cast<size_t>(type.args[k])].cxx + " " +
+						  args.back());
 			}
 
 			const std::string callback = "callback" + std::to_string(j) + "_";
 			const std::string values = join(args, ", ");
-			o << "\n\t" << model.types[static_cast<size_t>(type.args[0])].cxx << " "
-			  << entry.name << "(" << join(formals, ", ") << ")"
-			  << (entry.is_const ? " const" : "") << (entry.lvalue ? " &" : "")
-			  << " override {\n\t\tif (" << callback << ") {\n\t\t\treturn " << callback
-			  << "(" << values << ");\n\t\t}\n";
+			o << "\n\t" << model.types[static_cast<size_t>(type.args[0])].cxx << " " << entry.name << "("
+			  << join(formals, ", ") << ")" << (entry.is_const ? " const" : "")
+			  << (entry.lvalue ? " &" : "") << " override {\n\t\tif (" << callback << ") {\n\t\t\treturn "
+			  << callback << "(" << values << ");\n\t\t}\n";
 			if (entry.pure) {
 				o << "\t\tthrow xport::Failure { XP_ERR_INVALID_ARGUMENT, "
 				     "\"missing "
@@ -1435,8 +1311,7 @@ std::string layer2_header(const Plan &plan) {
 	const Extraction &m = plan.model();
 	const std::string guard = "XP_" + upper_identifier(library) + "_H";
 	std::ostringstream o;
-	o << "/* Generated by xport (C++ frontend) for " << library
-	  << ". Do not edit. Layer 2 of the shim. */\n"
+	o << "/* Generated by xport (C++ frontend) for " << library << ". Do not edit. Layer 2 of the shim. */\n"
 	  << "#ifndef " << guard << "\n#define " << guard << "\n\n#include \"xport_abi.h\"\n\n"
 	  << "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n";
 	for (const GadType &t : plan.types) {
@@ -1444,29 +1319,25 @@ std::string layer2_header(const Plan &plan) {
 		case Kind::Struct:
 			o << "typedef struct " << t.c_name << " {\n";
 			for (const auto &[name, id] : t.fields) {
-				o << "\t" << plan.types[static_cast<size_t>(id)].c_name << " "
-				  << name << ";\n";
+				o << "\t" << plan.types[static_cast<size_t>(id)].c_name << " " << name << ";\n";
 			}
 
 			o << "} " << t.c_name << ";\n\n";
 			break;
 		case Kind::Pointer:
-			if (t.indirection.extent != ExtentKind::One ||
-			    t.c_name == "xp_callback_inout") {
+			if (t.indirection.extent != ExtentKind::One || t.c_name == "xp_callback_inout") {
 				break; // ABI descriptors are predefined
 			}
 
 			[[fallthrough]];
 		case Kind::Optional:
 			o << "typedef struct " << t.c_name << " {\n\tuint8_t has_value;\n\t"
-			  << plan.types[static_cast<size_t>(t.args[0])].c_name << " value;\n} "
-			  << t.c_name << ";\n\n";
+			  << plan.types[static_cast<size_t>(t.args[0])].c_name << " value;\n} " << t.c_name << ";\n\n";
 			break;
 		case Kind::Variant:
 			o << "typedef struct " << t.c_name << " {\n\tuint32_t index;\n\tunion {\n";
 			for (size_t a = 0; a < t.args.size(); a++) {
-				o << "\t\t" << plan.types[static_cast<size_t>(t.args[a])].c_name
-				  << " v" << a << ";\n";
+				o << "\t\t" << plan.types[static_cast<size_t>(t.args[a])].c_name << " v" << a << ";\n";
 			}
 
 			o << "\t} value;\n} " << t.c_name << ";\n\n";
@@ -1474,8 +1345,7 @@ std::string layer2_header(const Plan &plan) {
 		case Kind::Tuple:
 			o << "typedef struct " << t.c_name << " {\n";
 			for (size_t a = 0; a < t.args.size(); a++) {
-				o << "\t" << plan.types[static_cast<size_t>(t.args[a])].c_name
-				  << " e" << a << ";\n";
+				o << "\t" << plan.types[static_cast<size_t>(t.args[a])].c_name << " e" << a << ";\n";
 			}
 
 			if (t.args.empty()) {
@@ -1490,14 +1360,13 @@ std::string layer2_header(const Plan &plan) {
 	}
 
 	for (size_t c = 0; c < m.classes.size(); c++) {
-		o << "/* class " << m.classes[c].qualified_name()
-		  << " */\nextern const xp_type_info " << plan.type_symbols[c] << ";\n"
+		o << "/* class " << m.classes[c].qualified_name() << " */\nextern const xp_type_info "
+		  << plan.type_symbols[c] << ";\n"
 		  << release_prototype(plan, c) << ";\n\n";
 	}
 
 	for (size_t i = 0; i < m.functions.size(); i++) {
-		o << "/* " << signature_comment(plan, m.functions[i]) << " */\n"
-		  << prototype(plan, i) << ";\n\n";
+		o << "/* " << signature_comment(plan, m.functions[i]) << " */\n" << prototype(plan, i) << ";\n\n";
 	}
 
 	o << "#ifdef __cplusplus\n}\n#endif\n\n#endif /* !" << guard << " */\n";
@@ -1509,8 +1378,7 @@ std::string layer1_source(const Plan &plan) {
 	const Extraction &m = plan.model();
 	const Convert convert(plan);
 	std::ostringstream o;
-	o << "// Generated by xport (C++ frontend) for " << options.library
-	  << ". Do not edit. Layer 1 of the shim.\n"
+	o << "// Generated by xport (C++ frontend) for " << options.library << ". Do not edit. Layer 1 of the shim.\n"
 	  << "#include <cmath>\n#include <memory>\n#include <optional>\n#include "
 	     "<string>\n#include <string_view>\n#include <tuple>\n"
 	  << "#include <utility>\n#include <variant>\n\n#include "
@@ -1535,13 +1403,12 @@ std::string layer1_source(const Plan &plan) {
 				ids.push_back(std::to_string(base + 1));
 			}
 
-			o << "\nstatic const uint32_t " << bases << "[] = { " << join(ids, ", ")
-			  << " };\n";
+			o << "\nstatic const uint32_t " << bases << "[] = { " << join(ids, ", ") << " };\n";
 		}
 
-		o << "\nextern \"C\" const xp_type_info " << plan.type_symbols[c] << " = { \""
-		  << cls.qualified_name() << "\", " << c + 1 << ", " << cls.bases.size() << ", "
-		  << (cls.bases.empty() ? "nullptr" : bases) << " };\n";
+		o << "\nextern \"C\" const xp_type_info " << plan.type_symbols[c] << " = { \"" << cls.qualified_name()
+		  << "\", " << c + 1 << ", " << cls.bases.size() << ", " << (cls.bases.empty() ? "nullptr" : bases)
+		  << " };\n";
 	}
 
 	o << R"(
@@ -1552,8 +1419,7 @@ xp_pin(xp_handle h, const xp_type_info *expected, bool writable = true, bool tra
 )";
 	for (size_t c = 0; c < m.classes.size(); c++) {
 		if (!m.classes[c].upcasts.empty()) {
-			o << "\tif (xport::try_upcast<T, " << m.classes[c].cxx << ">(h, &"
-			  << plan.type_symbols[c]
+			o << "\tif (xport::try_upcast<T, " << m.classes[c].cxx << ">(h, &" << plan.type_symbols[c]
 			  << ", writable, track, out)) {\n\t\treturn out;\n\t}\n";
 		}
 	}
@@ -1570,10 +1436,10 @@ xp_pin_nullable(xp_handle h, const xp_type_info *expected, bool writable = true,
 	convert.emit(o);
 	emit_overrides(o, m);
 	for (size_t c = 0; c < m.classes.size(); c++) {
-		o << "\n// release " << m.classes[c].qualified_name() << "\nextern \"C\" "
-		  << release_prototype(plan, c) << " {\n\treturn xport::guard<xport::NameSource::"
-		  << mode_name(options.exception_names) << ">(err, {}, [&] { xport::release_handle<"
-		  << m.classes[c].cxx << ">(self, &" << plan.type_symbols[c] << "); });\n}\n";
+		o << "\n// release " << m.classes[c].qualified_name() << "\nextern \"C\" " << release_prototype(plan, c)
+		  << " {\n\treturn xport::guard<xport::NameSource::" << mode_name(options.exception_names)
+		  << ">(err, {}, [&] { xport::release_handle<" << m.classes[c].cxx << ">(self, &"
+		  << plan.type_symbols[c] << "); });\n}\n";
 	}
 
 	for (size_t i = 0; i < m.functions.size(); i++) {
@@ -1584,8 +1450,8 @@ xp_pin_nullable(xp_handle h, const xp_type_info *expected, bool writable = true,
 			names.push_back("\"" + t.name + "\"");
 		}
 
-		o << "\n// " << signature_comment(plan, f) << "\nextern \"C\" "
-		  << prototype(plan, i) << " {\n\treturn xport::guard<xport::NameSource::"
+		o << "\n// " << signature_comment(plan, f) << "\nextern \"C\" " << prototype(plan, i)
+		  << " {\n\treturn xport::guard<xport::NameSource::"
 		  << (f.status_only ? "Hardcoded" : mode_name(options.exception_names))
 		  << (types.empty() ? "" : ", " + join(types, ", ")) << ">(err, {"
 		  << (names.empty() ? "" : " " + join(names, ", ") + " ") << "}, [&] {\n"

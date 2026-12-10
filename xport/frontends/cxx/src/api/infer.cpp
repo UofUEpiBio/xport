@@ -7,13 +7,10 @@ namespace xport {
 
 namespace {
 
-bool is_class(const Extraction &e, int type) {
-	return e.types[static_cast<size_t>(type)].kind == Kind::Class;
-}
+bool is_class(const Extraction &e, int type) { return e.types[static_cast<size_t>(type)].kind == Kind::Class; }
 
 bool is_member(const Function &f) {
-	return f.kind == FunctionKind::Method || f.kind == FunctionKind::Getter ||
-	       f.kind == FunctionKind::Setter;
+	return f.kind == FunctionKind::Method || f.kind == FunctionKind::Getter || f.kind == FunctionKind::Setter;
 }
 
 const char *form_phrase(Form form) {
@@ -31,28 +28,24 @@ const char *form_phrase(Form form) {
 	}
 }
 
-std::expected<void, std::string> class_parameter(const Extraction &e, const Function &f,
-						 Parameter &p, ConsumeResolver &consume,
-						 const ConsumeDirectives &stated) {
+std::expected<void, std::string> class_parameter(const Extraction &e, const Function &f, Parameter &p,
+						 ConsumeResolver &consume, const ConsumeDirectives &stated) {
 	ConsumeSite site;
 	static_cast<SignaturePosition &>(site) = parameter_position(f, p);
 	site.function = f.kind;
 	site.form = p.use.form;
-	site.copyable =
-	    e.classes[static_cast<size_t>(e.types[static_cast<size_t>(p.use.type)].decl)].copyable;
+	site.copyable = e.classes[static_cast<size_t>(e.types[static_cast<size_t>(p.use.type)].decl)].copyable;
 
 	auto resolved = consume.resolve(site, stated);
 	if (!resolved) {
 		return std::unexpected(resolved.error());
 	}
 
-	p.use.access = {resolved->own, ParentKind::Unknown, 0, resolved->writable,
-			resolved->nullable};
+	p.use.access = {resolved->own, ParentKind::Unknown, 0, resolved->writable, resolved->nullable};
 
 	const std::string null_text =
-	    resolved->nullable ? (!resolved->nullable_by.empty()
-				      ? "nullable (" + resolved->nullable_by + ")"
-				      : std::string("nullable (the conservative default)"))
+	    resolved->nullable ? (!resolved->nullable_by.empty() ? "nullable (" + resolved->nullable_by + ")"
+								 : std::string("nullable (the conservative default)"))
 			       : "never null";
 	const bool pointer_like = p.use.form == Form::UniquePtr || p.use.form == Form::SharedPtr;
 	switch (p.use.form) {
@@ -69,13 +62,11 @@ std::expected<void, std::string> class_parameter(const Extraction &e, const Func
 	case Form::ConstPointer:
 	case Form::Pointer:
 		p.use.why = std::string(form_phrase(p.use.form)) + ": borrowed for the call, " +
-			    (p.use.form == Form::Pointer ? "may be modified, " : "read-only, ") +
-			    null_text;
+			    (p.use.form == Form::Pointer ? "may be modified, " : "read-only, ") + null_text;
 		break;
 	case Form::UniquePtr:
-		p.use.why =
-		    "unique_ptr<T> parameter: ownership transfers to the provider; the handle "
-		    "is empty afterwards";
+		p.use.why = "unique_ptr<T> parameter: ownership transfers to the provider; the handle "
+			    "is empty afterwards";
 		break;
 	case Form::SharedPtr:
 		p.use.why = "shared_ptr<T> parameter: the provider shares the object";
@@ -116,15 +107,13 @@ const contracts::FactSet &direction_stated(const StatedFacts &stated, const std:
 	return found == stated.directions.end() ? none : found->second;
 }
 
-std::expected<void, std::string> value_parameter(const Extraction &e, const Function &f,
-						 Parameter &p, InferContracts &contracts,
-						 const StatedFacts &stated) {
+std::expected<void, std::string> value_parameter(const Extraction &e, const Function &f, Parameter &p,
+						 InferContracts &contracts, const StatedFacts &stated) {
 	const Type &type = e.types[static_cast<size_t>(p.use.type)];
 	Access &a = p.use.access;
 	const FormTraits traits = traits_of(p.use.form);
 	const bool indirect = traits.pointer || traits.reference;
-	a = {indirect ? Own::Borrowed : Own::Owned, ParentKind::Unknown, 0,
-	     indirect && !traits.read_only, false};
+	a = {indirect ? Own::Borrowed : Own::Owned, ParentKind::Unknown, 0, indirect && !traits.read_only, false};
 
 	DirectionKind kind = DirectionKind::Value;
 	bool const_elements = false;
@@ -142,8 +131,8 @@ std::expected<void, std::string> value_parameter(const Extraction &e, const Func
 
 	DirectionSite site = direction_site(f, p, kind);
 	site.const_elements = const_elements;
-	site.output_slot = kind == DirectionKind::Value && p.use.form == Form::LRef &&
-			   !type.retained_pointees && !type.view && a.writable;
+	site.output_slot = kind == DirectionKind::Value && p.use.form == Form::LRef && !type.retained_pointees &&
+			   !type.view && a.writable;
 	auto direction = contracts.direction.resolve(site, direction_stated(stated, p.name));
 	if (!direction) {
 		return std::unexpected(direction.error());
@@ -169,10 +158,9 @@ std::expected<void, std::string> value_parameter(const Extraction &e, const Func
 		note();
 		return {};
 	case DirectionKind::Span:
-		p.use.why = const_elements
-				? "span of const elements: borrowed for the call, read-only"
-				: "span of mutable elements: borrowed for the call and the "
-				  "updated elements are returned (InOut)";
+		p.use.why = const_elements ? "span of const elements: borrowed for the call, read-only"
+					   : "span of mutable elements: borrowed for the call and the "
+					     "updated elements are returned (InOut)";
 		note();
 		return {};
 	default:
@@ -185,24 +173,22 @@ std::expected<void, std::string> value_parameter(const Extraction &e, const Func
 		p.use.why = "const T& to a value type: read for the call and copied in";
 		break;
 	case Form::LRef:
-		p.use.why = output && p.written_first
-				? "non-const T& to a value type, assigned before it is "
-				  "read in the visible body: an output only"
-			    : output ? "non-const T& to a value type: an output only"
-				     : "non-const T& to a value type: passed in, and the new "
-				       "value comes back (InOut; the conservative default)";
+		p.use.why = output && p.written_first ? "non-const T& to a value type, assigned before it is "
+							"read in the visible body: an output only"
+			    : output		      ? "non-const T& to a value type: an output only"
+						      : "non-const T& to a value type: passed in, and the new "
+							"value comes back (InOut; the conservative default)";
 		break;
 	case Form::ConstPointer:
 	case Form::Pointer:
 		a.nullable = p.dir != Dir::Out;
-		p.use.why = !a.writable ? "const pointer to a single value: nullable, "
-					  "copied in for the call"
-			    : output && p.written_first
-				? "pointer to a single value, dereferenced and assigned "
-				  "first: an output only"
-			    : output ? "pointer to a single value: an output only"
-				     : "pointer to a single value: nullable, passed in and the "
-				       "new value comes back (InOut)";
+		p.use.why = !a.writable			? "const pointer to a single value: nullable, "
+							  "copied in for the call"
+			    : output && p.written_first ? "pointer to a single value, dereferenced and assigned "
+							  "first: an output only"
+			    : output			? "pointer to a single value: an output only"
+							: "pointer to a single value: nullable, passed in and the "
+							  "new value comes back (InOut)";
 		break;
 	default:
 		p.use.why = "value type by value: copied in";
@@ -213,9 +199,8 @@ std::expected<void, std::string> value_parameter(const Extraction &e, const Func
 	return {};
 }
 
-std::expected<void, std::string> pointer_parameter(const Function &f, const Type &type,
-						   Parameter &p, InferContracts &contracts,
-						   const StatedFacts &stated) {
+std::expected<void, std::string> pointer_parameter(const Function &f, const Type &type, Parameter &p,
+						   InferContracts &contracts, const StatedFacts &stated) {
 	const Indirection &ind = type.indirection;
 	p.use.access = {Own::Borrowed, ParentKind::Unknown, 0, ind.writable, ind.nullable};
 	const bool buffer = ind.extent != ExtentKind::One;
@@ -247,20 +232,17 @@ std::expected<void, std::string> pointer_parameter(const Function &f, const Type
 	return {};
 }
 
-std::expected<void, std::string> parameter_without_contract(const Extraction &e, const Function &f,
-							    Parameter &p, InferContracts &contracts,
-							    const StatedFacts &stated) {
+std::expected<void, std::string> parameter_without_contract(const Extraction &e, const Function &f, Parameter &p,
+							    InferContracts &contracts, const StatedFacts &stated) {
 	p.dir = Dir::In;
 	if (e.types[static_cast<size_t>(p.use.type)].kind == Kind::Pointer) {
-		return pointer_parameter(f, e.types[static_cast<size_t>(p.use.type)], p, contracts,
-					 stated);
+		return pointer_parameter(f, e.types[static_cast<size_t>(p.use.type)], p, contracts, stated);
 	}
 
 	if (is_class(e, p.use.type)) {
 		const auto found = stated.consumes.find(p.name);
 		return class_parameter(e, f, p, contracts.consume,
-				       found == stated.consumes.end() ? ConsumeDirectives{}
-								      : found->second);
+				       found == stated.consumes.end() ? ConsumeDirectives{} : found->second);
 	}
 
 	return value_parameter(e, f, p, contracts, stated);
@@ -276,8 +258,7 @@ std::expected<void, std::string> parameter(const Extraction &e, const Function &
 		if (p.use.lifetime != Lifetime::Call) {
 			const std::string call = "borrowed for the call";
 			if (const size_t at = p.use.why.find(call); at != std::string::npos) {
-				p.use.why.replace(at, call.size(),
-						  "borrowed, and kept by the callee");
+				p.use.why.replace(at, call.size(), "borrowed, and kept by the callee");
 			}
 		}
 
@@ -324,9 +305,8 @@ OwnershipSite ownership_site(const Extraction &e, const Function &f) {
 	for (size_t i = 0; i < f.params.size(); i++) {
 		const Parameter &p = f.params[i];
 		const FormTraits form = traits_of(p.use.form);
-		site.candidates.push_back(
-		    {p.name, is_class(e, p.use.type) && (form.pointer || form.reference),
-		     static_cast<int>(i) + (site.has_receiver ? 1 : 0)});
+		site.candidates.push_back({p.name, is_class(e, p.use.type) && (form.pointer || form.reference),
+					   static_cast<int>(i) + (site.has_receiver ? 1 : 0)});
 	}
 
 	return site;
@@ -334,8 +314,7 @@ OwnershipSite ownership_site(const Extraction &e, const Function &f) {
 
 void describe_result(const Extraction &e, Function &f, const ResultOwnership &resolved);
 
-std::expected<bool, std::string> result(const Extraction &e, Function &f,
-					OwnershipResolver &ownership,
+std::expected<bool, std::string> result(const Extraction &e, Function &f, OwnershipResolver &ownership,
 					const contracts::FactSet &directives) {
 	TypeUse &use = f.ret;
 	const Kind kind = e.types[static_cast<size_t>(use.type)].kind;
@@ -363,8 +342,7 @@ std::expected<bool, std::string> result(const Extraction &e, Function &f,
 	}
 
 	if (resolved->own == Own::Owned && use.access.own == Own::Borrowed) {
-		use.access = {Own::Owned, ParentKind::Unknown, 0, use.access.writable,
-			      use.access.nullable};
+		use.access = {Own::Owned, ParentKind::Unknown, 0, use.access.writable, use.access.nullable};
 		use.why = "raw pointer result: the consumer takes ownership of the object";
 	}
 
@@ -386,16 +364,13 @@ void describe_result(const Extraction &e, Function &f, const ResultOwnership &re
 
 	if (kind == Kind::Pointer) {
 		borrowed(false, type.indirection.nullable);
-		use.why = "pointer result: " + type.indirection.why +
-			  "; copied before returning to the consumer";
+		use.why = "pointer result: " + type.indirection.why + "; copied before returning to the consumer";
 		return;
 	}
 
 	if (type.borrowed_vector) {
 		const auto &item = e.types[static_cast<size_t>(type.args[0])];
-		borrowed(use.form == Form::LRef || item.cxx.ends_with(" *") ||
-			     item.container == "shared_ptr",
-			 false);
+		borrowed(use.form == Form::LRef || item.cxx.ends_with(" *") || item.container == "shared_ptr", false);
 		use.why = "vector of borrowed class handles whose receiver keeps their "
 			  "storage alive";
 		return;
@@ -411,12 +386,10 @@ void describe_result(const Extraction &e, Function &f, const ResultOwnership &re
 	switch (use.form) {
 	case Form::Value:
 		use.access = {Own::Owned, ParentKind::Unknown, 0, cls, false};
-		use.why =
-		    cls ? "class by value: a new owned handle" : "value type by value: copied out";
+		use.why = cls ? "class by value: a new owned handle" : "value type by value: copied out";
 		break;
 	case Form::UniquePtr:
-		use.access = {Own::Owned, ParentKind::Unknown, 0, true,
-			      f.kind != FunctionKind::Ctor};
+		use.access = {Own::Owned, ParentKind::Unknown, 0, true, f.kind != FunctionKind::Ctor};
 		use.why = f.kind == FunctionKind::Ctor
 			      ? "constructor: a new owned handle"
 			      : "unique_ptr<T> result: the consumer owns the object; may be null";
@@ -431,13 +404,13 @@ void describe_result(const Extraction &e, Function &f, const ResultOwnership &re
 		break;
 	case Form::ConstLRef:
 		borrowed(false, false);
-		use.why = std::string("const T& result: borrowed, never null, read-only") +
-			  (cls ? lifetime : "; copied out");
+		use.why =
+		    std::string("const T& result: borrowed, never null, read-only") + (cls ? lifetime : "; copied out");
 		break;
 	case Form::LRef:
 		borrowed(true, false);
-		use.why = std::string("T& result: borrowed, never null, may be modified") +
-			  (cls ? lifetime : "; copied out");
+		use.why =
+		    std::string("T& result: borrowed, never null, may be modified") + (cls ? lifetime : "; copied out");
 		break;
 	case Form::ConstPointer:
 	case Form::Pointer:
@@ -451,10 +424,8 @@ void describe_result(const Extraction &e, Function &f, const ResultOwnership &re
 
 } // namespace
 
-std::expected<void, std::string> infer_function(const Extraction &e, Function &f,
-						std::vector<Warning> &warnings,
-						InferContracts &contracts,
-						const StatedFacts &stated) {
+std::expected<void, std::string> infer_function(const Extraction &e, Function &f, std::vector<Warning> &warnings,
+						InferContracts &contracts, const StatedFacts &stated) {
 	for (Parameter &p : f.params) {
 		if (auto done = parameter(e, f, p, contracts, stated); !done) {
 			return done;

@@ -36,19 +36,15 @@ int main(int argc, char **argv) {
 	std::string config_path;
 	auto *input = cli.add_option_group("Input", "Choose one input mode");
 	input->require_option(1);
-	auto *config =
-	    input->add_option("--config", config_path, "Driver configuration document (CBOR)");
-	auto *header =
-	    input->add_option("--header", options.input, "Provider header for single-header mode");
-	auto *library =
-	    cli.add_option("--library", options.library, "Library name in single-header mode");
+	auto *config = input->add_option("--config", config_path, "Driver configuration document (CBOR)");
+	auto *header = input->add_option("--header", options.input, "Provider header for single-header mode");
+	auto *library = cli.add_option("--library", options.library, "Library name in single-header mode");
 
 	header->needs(library);
 	library->excludes(config);
 
 	cli.add_option("--gad-out", options.gad_out, "Path to write the GAD document")->required();
-	cli.add_flag("--allow-partial", options.allow_partial,
-		     "Warn and continue when a declaration cannot be bound");
+	cli.add_flag("--allow-partial", options.allow_partial, "Warn and continue when a declaration cannot be bound");
 	cli.add_option("--exception-names", options.exception_names,
 		       "Provider exception type names (default: prefer-hardcoded)")
 	    ->transform(CLI::CheckedTransformer(std::map<std::string, ExceptionNames>{
@@ -95,8 +91,7 @@ int main(int argc, char **argv) {
 		options = std::move(*configured);
 	} else {
 		options.input = std::filesystem::absolute(options.input).string();
-		options.include_roots = {
-		    std::filesystem::path(options.input).parent_path().string()};
+		options.include_roots = {std::filesystem::path(options.input).parent_path().string()};
 		options.exclude_namespaces = {"detail", "internal"};
 
 		if (separator != argv + argc) {
@@ -121,8 +116,8 @@ int main(int argc, char **argv) {
 		unsupported = true;
 		std::fprintf(stderr, "xport-frontend-cxx: %s: %s:%d: %s %s: %s\n",
 			     options.allow_partial ? "warning" : "error", s.file.c_str(), s.line,
-			     options.allow_partial ? "skipped" : "cannot bind",
-			     s.qualified_name.c_str(), s.reason.c_str());
+			     options.allow_partial ? "skipped" : "cannot bind", s.qualified_name.c_str(),
+			     s.reason.c_str());
 	}
 
 	if (unsupported && !options.allow_partial) {
@@ -132,8 +127,8 @@ int main(int argc, char **argv) {
 	}
 
 	for (const xport::Warning &w : selection.model.warnings) {
-		std::fprintf(stderr, "xport-frontend-cxx: warning: %s:%d: %s: %s\n", w.file.c_str(),
-			     w.line, w.qualified_name.c_str(), w.message.c_str());
+		std::fprintf(stderr, "xport-frontend-cxx: warning: %s:%d: %s: %s\n", w.file.c_str(), w.line,
+			     w.qualified_name.c_str(), w.message.c_str());
 	}
 
 	auto plan = xport::make_plan(options, selection);

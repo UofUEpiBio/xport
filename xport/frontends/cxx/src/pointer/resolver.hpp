@@ -19,15 +19,13 @@ struct PointerContractSettings {
 
 class PointerContractResolver {
 public:
-	static std::expected<PointerContractResolver, std::string>
-	make(const PointerContractSettings &settings);
+	static std::expected<PointerContractResolver, std::string> make(const PointerContractSettings &settings);
 	PointerContractResolver(PointerContractResolver &&) noexcept;
 	PointerContractResolver &operator=(PointerContractResolver &&) noexcept;
 	~PointerContractResolver();
 
 	std::expected<Indirection, std::string>
-	resolve_pointer(const PointerSite &site, const PointerFacts &inline_facts,
-			const PointerFacts &directives = {},
+	resolve_pointer(const PointerSite &site, const PointerFacts &inline_facts, const PointerFacts &directives = {},
 			RepresentationSource source = RepresentationSource::Inferred);
 
 	struct HandleAnswer {
@@ -40,8 +38,8 @@ public:
 	std::expected<size_t, std::string> callback_result_parent(const PointerSite &site,
 								  const PointerFacts &inline_facts);
 
-	void note_fixed(const std::string &declaration, const std::string &instance,
-			const std::string &parameter, const std::string &path);
+	void note_fixed(const std::string &declaration, const std::string &instance, const std::string &parameter,
+			const std::string &path);
 
 	std::expected<void, std::string> audit(const Extraction &extraction) const;
 

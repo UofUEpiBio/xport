@@ -14,8 +14,7 @@ const contracts::SchemaBuilder<CallbackSite> &binding() {
 		contracts::SchemaBuilder<CallbackSite> out("callback");
 		// A callback client can use the engine with zero match rules: nothing about a
 		// callable's name or signature says when the provider invokes it.
-		out.fact(invocation_fact,
-			 {.rules_may_set = false, .expected = "calling_thread or any_thread"});
+		out.fact(invocation_fact, {.rules_may_set = false, .expected = "calling_thread or any_thread"});
 		return out;
 	}();
 	return builder;
@@ -41,11 +40,9 @@ struct CallbackContractResolver::Impl {
 	explicit Impl(contracts::Engine e) : engine(std::move(e)) {}
 };
 
-CallbackContractResolver::CallbackContractResolver(std::unique_ptr<Impl> impl)
-    : impl_(std::move(impl)) {}
+CallbackContractResolver::CallbackContractResolver(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 CallbackContractResolver::CallbackContractResolver(CallbackContractResolver &&) noexcept = default;
-CallbackContractResolver &
-CallbackContractResolver::operator=(CallbackContractResolver &&) noexcept = default;
+CallbackContractResolver &CallbackContractResolver::operator=(CallbackContractResolver &&) noexcept = default;
 CallbackContractResolver::~CallbackContractResolver() = default;
 
 std::expected<CallbackContractResolver, std::string>
@@ -66,17 +63,14 @@ CallbackContractResolver::make(const std::vector<std::string> &contracts) {
 }
 
 std::expected<std::optional<InvocationContract>, std::string>
-CallbackContractResolver::resolve(const CallbackSite &site,
-				  const contracts::FactSet &inline_facts) {
+CallbackContractResolver::resolve(const CallbackSite &site, const contracts::FactSet &inline_facts) {
 	Impl &m = *impl_;
 	m.ledger.record(site.declaration, site.instance, site.parameter, site.path);
 	bool any_config = false;
-	const contracts::FactSet configured =
-	    m.table.lookup(site.declaration, site.parameter, site.path, any_config);
+	const contracts::FactSet configured = m.table.lookup(site.declaration, site.parameter, site.path, any_config);
 
-	auto resolved =
-	    m.engine.resolve(binding().site(site, site.where),
-			     {{"annotation", inline_facts}, {"config contract", configured}});
+	auto resolved = m.engine.resolve(binding().site(site, site.where),
+					 {{"annotation", inline_facts}, {"config contract", configured}});
 	if (!resolved) {
 		return std::unexpected(resolved.error());
 	}
@@ -87,14 +81,11 @@ CallbackContractResolver::resolve(const CallbackSite &site,
 	}
 
 	InvocationContract out;
-	const bool inline_source =
-	    resolved->origins.at(std::string(invocation_fact.name)).source == "annotation";
+	const bool inline_source = resolved->origins.at(std::string(invocation_fact.name)).source == "annotation";
 	out.context = *context;
-	out.decided_by =
-	    inline_source ? RepresentationSource::Inline : RepresentationSource::Config;
-	out.reason = out.context == Invocation::CallingThread
-			 ? "invoked on the calling thread, before the call returns"
-			 : "may be invoked on another thread";
+	out.decided_by = inline_source ? RepresentationSource::Inline : RepresentationSource::Config;
+	out.reason = out.context == Invocation::CallingThread ? "invoked on the calling thread, before the call returns"
+							      : "may be invoked on another thread";
 	return std::optional{std::move(out)};
 }
 
@@ -106,8 +97,7 @@ std::expected<void, std::string> CallbackContractResolver::audit(const Extractio
 		}
 
 		const std::string instance = f.where.file + ":" + std::to_string(f.where.line);
-		const auto declaration =
-		    f.native_qualified_name.empty() ? f.qualified_name() : f.native_qualified_name;
+		const auto declaration = f.native_qualified_name.empty() ? f.qualified_name() : f.native_qualified_name;
 		if (!impl_->ledger.contains(declaration, instance, parameter, "")) {
 			missing.push_back(f.qualified_name() + ": " + parameter);
 		}
@@ -136,8 +126,6 @@ std::expected<void, std::string> CallbackContractResolver::audit(const Extractio
 	return std::unexpected(message);
 }
 
-std::vector<std::string> CallbackContractResolver::unused() const {
-	return impl_->table.unused("callback");
-}
+std::vector<std::string> CallbackContractResolver::unused() const { return impl_->table.unused("callback"); }
 
 } // namespace xport

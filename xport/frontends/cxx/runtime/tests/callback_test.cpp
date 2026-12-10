@@ -4,9 +4,7 @@
 #include <stdexcept>
 
 struct Codec {
-	static long decode_result(int64_t value, xport::ResultStorage &, xport::ResultStorage &) {
-		return value;
-	}
+	static long decode_result(int64_t value, xport::ResultStorage &, xport::ResultStorage &) { return value; }
 
 	static int decode_arg(std::integral_constant<size_t, 0>, int32_t value, xport::ResultStorage &) {
 		return value;
@@ -31,8 +29,8 @@ struct Consumer {
 	int references = 0;
 };
 
-static xp_status consumer_call(void *data, const void *const *args, xp_callback_sink sink,
-			       void *context, xp_error **error) {
+static xp_status consumer_call(void *data, const void *const *args, xp_callback_sink sink, void *context,
+			       xp_error **error) {
 	auto *consumer = static_cast<Consumer *>(data);
 	assert(consumer->references > 0);
 	const auto input = *static_cast<const int32_t *>(args[0]);

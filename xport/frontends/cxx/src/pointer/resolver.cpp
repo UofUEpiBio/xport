@@ -48,16 +48,13 @@ struct PointerContractResolver::Impl {
 	explicit Impl(contracts::Engine e) : engine(std::move(e)) {}
 
 	PointerFacts configured(const PointerSite &site, bool &any) {
-		return to_pointer_facts(
-		    contracts.lookup(site.declaration, site.parameter, site.path, any));
+		return to_pointer_facts(contracts.lookup(site.declaration, site.parameter, site.path, any));
 	}
 };
 
-PointerContractResolver::PointerContractResolver(std::unique_ptr<Impl> impl)
-    : impl_(std::move(impl)) {}
+PointerContractResolver::PointerContractResolver(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 PointerContractResolver::PointerContractResolver(PointerContractResolver &&) noexcept = default;
-PointerContractResolver &
-PointerContractResolver::operator=(PointerContractResolver &&) noexcept = default;
+PointerContractResolver &PointerContractResolver::operator=(PointerContractResolver &&) noexcept = default;
 PointerContractResolver::~PointerContractResolver() = default;
 
 std::expected<PointerContractResolver, std::string>
@@ -75,18 +72,17 @@ PointerContractResolver::make(const PointerContractSettings &settings) {
 	}
 
 	impl->contracts = contracts::EntryTable(std::move(*entries));
-	if (auto loaded = impl->engine.load_rules(impl->profile, modern_rules(), settings.rules);
-	    !loaded) {
+	if (auto loaded = impl->engine.load_rules(impl->profile, modern_rules(), settings.rules); !loaded) {
 		return std::unexpected("frontend.cxx.pointer_rules: " + loaded.error());
 	}
 
 	return PointerContractResolver(std::move(impl));
 }
 
-std::expected<Indirection, std::string>
-PointerContractResolver::resolve_pointer(const PointerSite &site, const PointerFacts &inline_facts,
-					 const PointerFacts &directives,
-					 RepresentationSource source) {
+std::expected<Indirection, std::string> PointerContractResolver::resolve_pointer(const PointerSite &site,
+										 const PointerFacts &inline_facts,
+										 const PointerFacts &directives,
+										 RepresentationSource source) {
 	Impl &m = *impl_;
 	m.ledger.record(site.declaration, site.instance, site.parameter, site.path);
 	bool any_config = false;
@@ -94,20 +90,17 @@ PointerContractResolver::resolve_pointer(const PointerSite &site, const PointerF
 	PointerFacts facts = config;
 	facts.overlay(inline_facts);
 	if (facts.callback_parent) {
-		return std::unexpected(site.where +
-				       ": parent applies only to a borrowed callback result");
+		return std::unexpected(site.where + ": parent applies only to a borrowed callback result");
 	}
 
 	if ((directives.nullable && facts.nullable && directives.nullable != facts.nullable) ||
 	    (directives.writable && facts.writable && directives.writable != facts.writable)) {
-		return std::unexpected(site.where +
-				       ": directive conflicts with an explicit pointer contract");
+		return std::unexpected(site.where + ": directive conflicts with an explicit pointer contract");
 	}
 
-	auto resolved =
-	    m.engine.resolve(pointer_engine_site(site), {{"directive", to_fact_set(directives)},
-							 {"annotation", to_fact_set(inline_facts)},
-							 {"config contract", to_fact_set(config)}});
+	auto resolved = m.engine.resolve(pointer_engine_site(site), {{"directive", to_fact_set(directives)},
+								     {"annotation", to_fact_set(inline_facts)},
+								     {"config contract", to_fact_set(config)}});
 	if (!resolved) {
 		return std::unexpected(resolved.error());
 	}
@@ -131,18 +124,15 @@ PointerContractResolver::resolve_handle(const PointerSite &site, const PointerFa
 	bool any_config = false;
 	PointerFacts facts = m.configured(site, any_config);
 	facts.overlay(inline_facts);
-	if (facts.extent || facts.nullable || facts.writable || facts.aliasing ||
-	    facts.callback_parent) {
-		return std::unexpected(
-		    site.where +
-		    ": only lifetime can be stated for a pointer to a class (it is a handle)");
+	if (facts.extent || facts.nullable || facts.writable || facts.aliasing || facts.callback_parent) {
+		return std::unexpected(site.where +
+				       ": only lifetime can be stated for a pointer to a class (it is a handle)");
 	}
 
 	contracts::Request request;
 	request.only = std::set<std::string>{"lifetime"};
 	request.validate = false;
-	auto resolved = m.engine.resolve(pointer_engine_site(site),
-					 {{"annotation", to_fact_set(facts)}}, request);
+	auto resolved = m.engine.resolve(pointer_engine_site(site), {{"annotation", to_fact_set(facts)}}, request);
 	if (!resolved) {
 		return std::unexpected(resolved.error());
 	}
@@ -150,56 +140,49 @@ PointerContractResolver::resolve_handle(const PointerSite &site, const PointerFa
 	const PointerFacts decided = to_pointer_facts(resolved->facts);
 	HandleAnswer answer;
 	if (!decided.lifetime) {
-		return std::unexpected(site.where +
-				       ": missing pointer fact 'lifetime' (lifetime:call, "
-				       "lifetime:object or lifetime:program; a pointer to a "
-				       "class may be stored by the callee, which the signature "
-				       "cannot say); state it with "
-				       "XPORT_ANNO(\"xport:pointer=lifetime:call\") or "
-				       "frontend.cxx.pointer_facts");
+		return std::unexpected(site.where + ": missing pointer fact 'lifetime' (lifetime:call, "
+						    "lifetime:object or lifetime:program; a pointer to a "
+						    "class may be stored by the callee, which the signature "
+						    "cannot say); state it with "
+						    "XPORT_ANNO(\"xport:pointer=lifetime:call\") or "
+						    "frontend.cxx.pointer_facts");
 	}
 
 	answer.lifetime = *decided.lifetime;
 	if (answer.lifetime == Lifetime::Object && !site.has_object) {
-		return std::unexpected(
-		    site.where +
-		    ": lifetime:object needs a receiver or constructed object to keep the argument "
-		    "alive; a free function can use lifetime:call or lifetime:program");
+		return std::unexpected(site.where +
+				       ": lifetime:object needs a receiver or constructed object to keep the argument "
+				       "alive; a free function can use lifetime:call or lifetime:program");
 	}
 
 	answer.reason =
 	    std::string("lifetime ") +
-	    (answer.lifetime == Lifetime::Call ? "call"
-	     : answer.lifetime == Lifetime::Object
-		 ? "object (the receiver keeps the argument's handle alive)"
-		 : "program (the argument's handle is kept alive forever)") +
+	    (answer.lifetime == Lifetime::Call	   ? "call"
+	     : answer.lifetime == Lifetime::Object ? "object (the receiver keeps the argument's handle alive)"
+						   : "program (the argument's handle is kept alive forever)") +
 	    (resolved->reasons.empty() ? " (stated)" : " (" + join(resolved->reasons, "; ") + ")");
 	return answer;
 }
 
-std::expected<size_t, std::string>
-PointerContractResolver::callback_result_parent(const PointerSite &site,
-						const PointerFacts &inline_facts) {
+std::expected<size_t, std::string> PointerContractResolver::callback_result_parent(const PointerSite &site,
+										   const PointerFacts &inline_facts) {
 	bool any_config = false;
 	PointerFacts facts = impl_->configured(site, any_config);
 	facts.overlay(inline_facts);
 	if (!facts.callback_parent) {
-		return std::unexpected(site.where +
-				       ": borrowed callback results require parent:argN");
+		return std::unexpected(site.where + ": borrowed callback results require parent:argN");
 	}
 
 	if (facts.extent || facts.nullable || facts.writable || facts.aliasing || facts.lifetime) {
-		return std::unexpected(site.where +
-				       ": only parent applies to a borrowed callback result");
+		return std::unexpected(site.where + ": only parent applies to a borrowed callback result");
 	}
 
 	note_fixed(site.declaration, site.instance, site.parameter, site.path);
 	return *facts.callback_parent;
 }
 
-void PointerContractResolver::note_fixed(const std::string &declaration,
-					 const std::string &instance, const std::string &parameter,
-					 const std::string &path) {
+void PointerContractResolver::note_fixed(const std::string &declaration, const std::string &instance,
+					 const std::string &parameter, const std::string &path) {
 	impl_->ledger.record(declaration, instance, parameter, path);
 }
 
@@ -236,8 +219,7 @@ void sites_in(const Extraction &e, int type, const std::string &path, std::vecto
 			}
 
 			if (returned && i != 0 &&
-			    (form == CallbackHandleForm::Pointer ||
-			     form == CallbackHandleForm::Reference)) {
+			    (form == CallbackHandleForm::Pointer || form == CallbackHandleForm::Reference)) {
 				out.push_back(at);
 			}
 
@@ -254,22 +236,18 @@ void sites_in(const Extraction &e, int type, const std::string &path, std::vecto
 
 std::expected<void, std::string> PointerContractResolver::audit(const Extraction &e) const {
 	std::vector<std::string> missing;
-	auto require = [&](const Function &f, const std::string &parameter,
-			   const std::string &path) {
+	auto require = [&](const Function &f, const std::string &parameter, const std::string &path) {
 		const std::string instance = f.where.file + ":" + std::to_string(f.where.line);
-		const auto declaration =
-		    f.native_qualified_name.empty() ? f.qualified_name() : f.native_qualified_name;
+		const auto declaration = f.native_qualified_name.empty() ? f.qualified_name() : f.native_qualified_name;
 		if (!impl_->ledger.contains(declaration, instance, parameter, path)) {
-			missing.push_back(f.qualified_name() + ": " + parameter +
-					  (path.empty() ? "" : " at " + path));
+			missing.push_back(f.qualified_name() + ": " + parameter + (path.empty() ? "" : " at " + path));
 		}
 	};
 	for (const Function &f : e.functions) {
 		for (const Parameter &p : f.params) {
 			const Type &t = e.types[static_cast<size_t>(p.use.type)];
-			const bool indirect =
-			    p.use.form == Form::LRef || p.use.form == Form::ConstLRef ||
-			    p.use.form == Form::Pointer || p.use.form == Form::ConstPointer;
+			const bool indirect = p.use.form == Form::LRef || p.use.form == Form::ConstLRef ||
+					      p.use.form == Form::Pointer || p.use.form == Form::ConstPointer;
 			if (t.kind == Kind::Class) {
 				if (indirect) {
 					require(f, p.name, "");

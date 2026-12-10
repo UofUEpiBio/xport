@@ -23,14 +23,13 @@ std::expected<contracts::FactSet, std::string> parse_callback_facts(std::string_
 
 class CallbackContractResolver {
 public:
-	static std::expected<CallbackContractResolver, std::string>
-	make(const std::vector<std::string> &contracts);
+	static std::expected<CallbackContractResolver, std::string> make(const std::vector<std::string> &contracts);
 	CallbackContractResolver(CallbackContractResolver &&) noexcept;
 	CallbackContractResolver &operator=(CallbackContractResolver &&) noexcept;
 	~CallbackContractResolver();
 
-	std::expected<std::optional<InvocationContract>, std::string>
-	resolve(const CallbackSite &site, const contracts::FactSet &inline_facts);
+	std::expected<std::optional<InvocationContract>, std::string> resolve(const CallbackSite &site,
+									      const contracts::FactSet &inline_facts);
 
 	std::expected<void, std::string> audit(const Extraction &extraction) const;
 

@@ -30,8 +30,7 @@ std::vector<std::string_view> split(std::string_view s, char separator) {
 	size_t start = 0;
 	for (;;) {
 		const size_t at = s.find(separator, start);
-		out.push_back(
-		    trim(s.substr(start, at == std::string_view::npos ? at : at - start)));
+		out.push_back(trim(s.substr(start, at == std::string_view::npos ? at : at - start)));
 		if (at == std::string_view::npos) {
 			return out;
 		}
@@ -80,22 +79,18 @@ public:
 					return;
 				}
 
-				tokens_.push_back(
-				    {Token::Kind::Text, source.substr(i + 1, end - i - 1)});
+				tokens_.push_back({Token::Kind::Text, source.substr(i + 1, end - i - 1)});
 				i = end + 1;
-			} else if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' ||
-				   c == '.') {
+			} else if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.') {
 				size_t end = i;
-				while (end < source.size() &&
-				       (std::isalnum(static_cast<unsigned char>(source[end])) ||
-					source[end] == '_' || source[end] == '.')) {
+				while (end < source.size() && (std::isalnum(static_cast<unsigned char>(source[end])) ||
+							       source[end] == '_' || source[end] == '.')) {
 					end++;
 				}
 
 				tokens_.push_back({Token::Kind::Word, source.substr(i, end - i)});
 				i = end;
-			} else if ((c == '=' || c == '!') && i + 1 < source.size() &&
-				   source[i + 1] == '=') {
+			} else if ((c == '=' || c == '!') && i + 1 < source.size() && source[i + 1] == '=') {
 				tokens_.push_back({Token::Kind::Punct, source.substr(i, 2)});
 				i += 2;
 			} else if (c == '(' || c == ')' || c == '[' || c == ']' || c == ',') {
@@ -128,13 +123,9 @@ private:
 
 	const Token &peek() const { return tokens_[at_]; }
 
-	bool word(const char *w) const {
-		return peek().kind == Token::Kind::Word && peek().text == w;
-	}
+	bool word(const char *w) const { return peek().kind == Token::Kind::Word && peek().text == w; }
 
-	bool punct(const char *p) const {
-		return peek().kind == Token::Kind::Punct && peek().text == p;
-	}
+	bool punct(const char *p) const { return peek().kind == Token::Kind::Punct && peek().text == p; }
 
 	Result binary(Node::Kind kind, Result (Parser::*next)(), const char *keyword) {
 		auto left = (this->*next)();
@@ -179,8 +170,7 @@ private:
 
 	std::expected<std::string, std::string> text() {
 		if (peek().kind != Token::Kind::Text) {
-			return std::unexpected("expected a quoted string, found '" + peek().text +
-					       "'");
+			return std::unexpected("expected a quoted string, found '" + peek().text + "'");
 		}
 
 		return tokens_[at_++].text;
@@ -240,8 +230,8 @@ private:
 
 			std::ranges::sort(known);
 
-			return std::unexpected("unknown field '" + name + "' (the fields are " +
-					       join(known, ", ") + ", and in_namespace('...'))");
+			return std::unexpected("unknown field '" + name + "' (the fields are " + join(known, ", ") +
+					       ", and in_namespace('...'))");
 		}
 
 		const FieldDef &field = found->second;
@@ -252,8 +242,7 @@ private:
 
 		if (field.type == ValueType::Bool) {
 			if (punct("==") || punct("!=") || word("in")) {
-				return std::unexpected("'" + name +
-						       "' is true or false, not compared");
+				return std::unexpected("'" + name + "' is true or false, not compared");
 			}
 
 			node->kind = Node::Kind::Bool;
@@ -279,8 +268,8 @@ private:
 				names.push_back(choice.label);
 			}
 
-			return std::unexpected("'" + *value + "' is not a value of " + name + " (" +
-					       join(names, ", ") + ")");
+			return std::unexpected("'" + *value + "' is not a value of " + name + " (" + join(names, ", ") +
+					       ")");
 		};
 
 		if (punct("==") || punct("!=")) {
@@ -327,8 +316,7 @@ private:
 
 } // namespace
 
-std::expected<Predicate, std::string> parse_predicate(const std::string &source,
-						      const FieldTable &fields) {
+std::expected<Predicate, std::string> parse_predicate(const std::string &source, const FieldTable &fields) {
 	Parser parser(source, fields);
 	auto root = parser.parse();
 	if (!root) {
@@ -340,11 +328,11 @@ std::expected<Predicate, std::string> parse_predicate(const std::string &source,
 
 namespace {
 
-std::expected<Value, std::string> parse_value(const Schema &schema, const FactDef &def,
-					      std::string_view key, std::string_view text) {
+std::expected<Value, std::string> parse_value(const Schema &schema, const FactDef &def, std::string_view key,
+					      std::string_view text) {
 	const auto refuse = [&](const std::string &expected) {
-		return std::unexpected(schema.noun + " fact '" + std::string(key) + "' is '" +
-				       std::string(text) + "', expected " + expected);
+		return std::unexpected(schema.noun + " fact '" + std::string(key) + "' is '" + std::string(text) +
+				       "', expected " + expected);
 	};
 
 	if (def.parse) {
@@ -387,16 +375,13 @@ std::expected<FactSet, std::string> parse_fact_list(const Schema &schema, std::s
 	for (std::string_view item : split(text, ',')) {
 		const size_t colon = item.find(':');
 		if (colon == std::string_view::npos) {
-			return std::unexpected(schema.noun + " fact '" + std::string(item) +
-					       "' is not KEY:VALUE");
+			return std::unexpected(schema.noun + " fact '" + std::string(item) + "' is not KEY:VALUE");
 		}
 
-		const std::string_view key = trim(item.substr(0, colon)),
-				       value = trim(item.substr(colon + 1));
+		const std::string_view key = trim(item.substr(0, colon)), value = trim(item.substr(colon + 1));
 		const FactDef *def = find_fact(schema, key);
 		if (def == nullptr) {
-			return std::unexpected("unknown " + schema.noun + " fact '" +
-					       std::string(key) + "'");
+			return std::unexpected("unknown " + schema.noun + " fact '" + std::string(key) + "'");
 		}
 
 		auto parsed = parse_value(schema, *def, key, value);
@@ -441,8 +426,7 @@ std::expected<ParsedRule, std::string> parse_rule(const Schema &schema, const Fi
 	for (const auto &[name, value] : *facts) {
 		(void)value;
 		if (!find_fact(schema, name)->rules_may_set) {
-			return std::unexpected("rule '" + rule.name + "': " + name +
-					       " cannot be set by a rule");
+			return std::unexpected("rule '" + rule.name + "': " + name + " cannot be set by a rule");
 		}
 	}
 
@@ -456,16 +440,14 @@ std::expected<ParsedRule, std::string> parse_rule(const Schema &schema, const Fi
 RuleEntry parse_rule_entry(std::string_view raw) {
 	const std::string_view entry = trim(raw);
 	if (entry.starts_with('-')) {
-		return {RuleEntry::Kind::Delete, std::string(entry),
-			std::string(trim(entry.substr(1)))};
+		return {RuleEntry::Kind::Delete, std::string(entry), std::string(trim(entry.substr(1)))};
 	}
 
-	return {RuleEntry::Kind::Add, std::string(entry),
-		std::string(trim(entry.substr(0, entry.find(':'))))};
+	return {RuleEntry::Kind::Add, std::string(entry), std::string(trim(entry.substr(0, entry.find(':'))))};
 }
 
-std::expected<std::vector<Entry>, std::string>
-parse_entry_list(const Schema &schema, const std::vector<std::string> &entries) {
+std::expected<std::vector<Entry>, std::string> parse_entry_list(const Schema &schema,
+								const std::vector<std::string> &entries) {
 	const std::string &noun = schema.noun;
 	std::vector<Entry> out;
 	for (const std::string &entry : entries) {
@@ -475,21 +457,18 @@ parse_entry_list(const Schema &schema, const std::vector<std::string> &entries) 
 		}
 
 		const auto target = split(std::string_view(entry).substr(0, equals), '#');
-		if (target.size() < 2 || target.size() > 3 || target[0].empty() ||
-		    target[1].empty()) {
+		if (target.size() < 2 || target.size() > 3 || target[0].empty() || target[1].empty()) {
 			return std::unexpected(noun + " contract '" + entry +
 					       "' is not DECLARATION#PARAMETER[#PATH]=FACTS");
 		}
 
 		auto facts = parse_fact_list(schema, std::string_view(entry).substr(equals + 1));
 		if (!facts) {
-			return std::unexpected(noun + " contract '" + entry +
-					       "': " + facts.error());
+			return std::unexpected(noun + " contract '" + entry + "': " + facts.error());
 		}
 
 		out.push_back({std::string(target[0]), std::string(target[1]),
-			       target.size() == 3 ? std::string(target[2]) : std::string(),
-			       std::move(*facts)});
+			       target.size() == 3 ? std::string(target[2]) : std::string(), std::move(*facts)});
 	}
 
 	return out;

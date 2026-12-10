@@ -80,8 +80,7 @@ std::expected<Options, std::string> options_from_config(std::string_view cbor) {
 		o.identity_types = records.identity_types;
 		o.value_types = records.value_types;
 		for (const auto &projection : records.value_projections) {
-			o.value_projections.push_back(
-			    {projection.owner, projection.extract, projection.reconstruct});
+			o.value_projections.push_back({projection.owner, projection.extract, projection.reconstruct});
 		}
 	}
 
@@ -103,8 +102,7 @@ std::expected<Options, std::string> options_from_config(std::string_view cbor) {
 		o.consume_rules = contracts.consume_rules;
 		o.ownership_facts = contracts.ownership_facts;
 		o.ownership_rules = contracts.ownership_rules;
-		o.profile = contracts.profile == config::RuleProfile::None ? RuleProfile::None
-									   : RuleProfile::Modern;
+		o.profile = contracts.profile == config::RuleProfile::None ? RuleProfile::None : RuleProfile::Modern;
 	}
 
 	for (const auto ref : graph->all_instantiation()) {
@@ -116,8 +114,7 @@ std::expected<Options, std::string> options_from_config(std::string_view cbor) {
 		const auto &entry = (*graph)[ref];
 		DirectiveRule rule{entry.select, {}, entry.source};
 		if (rule.select.empty() || entry.directives.empty()) {
-			return std::unexpected(entry.source +
-					       ": a rule needs a selector and directives");
+			return std::unexpected(entry.source + ": a rule needs a selector and directives");
 		}
 
 		for (const auto &d : entry.directives) {

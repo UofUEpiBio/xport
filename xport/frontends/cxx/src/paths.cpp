@@ -6,8 +6,7 @@ namespace fs = std::filesystem;
 
 namespace xport {
 
-std::optional<std::string> relative_to_roots(const std::string &file,
-					     const std::vector<std::string> &roots) {
+std::optional<std::string> relative_to_roots(const std::string &file, const std::vector<std::string> &roots) {
 	std::error_code ec;
 	const fs::path real = fs::weakly_canonical(file, ec);
 	for (const std::string &root : roots) {

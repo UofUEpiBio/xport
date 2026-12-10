@@ -41,9 +41,9 @@ std::expected<contracts::FactSet, std::string> parse_exception_facts(std::string
 
 class ExceptionResolver {
 public:
-	static std::expected<ExceptionResolver, std::string>
-	make(const std::vector<std::string> &facts, const std::vector<std::string> &rules,
-	     RuleProfile profile = RuleProfile::Modern);
+	static std::expected<ExceptionResolver, std::string> make(const std::vector<std::string> &facts,
+								  const std::vector<std::string> &rules,
+								  RuleProfile profile = RuleProfile::Modern);
 	ExceptionResolver(ExceptionResolver &&) noexcept;
 	ExceptionResolver &operator=(ExceptionResolver &&) noexcept;
 	~ExceptionResolver();
@@ -52,8 +52,7 @@ public:
 		bool status_only = false;
 		std::string stated_by; // "config fact" or "rule NAME" when a source chose it
 	};
-	std::expected<Decision, std::string> status_only(const ExceptionSite &site,
-							 const contracts::FactSet &stated);
+	std::expected<Decision, std::string> status_only(const ExceptionSite &site, const contracts::FactSet &stated);
 	std::vector<std::string> unused() const;
 
 private:

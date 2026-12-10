@@ -16,10 +16,10 @@ struct GadType {
 	Kind kind = Kind::Unit;
 	Dtype dtype = Dtype::I32;
 	std::string display;
-	std::string c_name; // the C type the layer-2 header declares
-	int decl = -1;	    // Enum, Struct, Class: index into the model's enums, structs, classes
-	std::vector<int> args;				 // GAD type ids: elements or pointee
-	Indirection indirection;			 // Pointer
+	std::string c_name;	 // the C type the layer-2 header declares
+	int decl = -1;		 // Enum, Struct, Class: index into the model's enums, structs, classes
+	std::vector<int> args;	 // GAD type ids: elements or pointee
+	Indirection indirection; // Pointer
 	std::vector<std::pair<std::string, int>> fields; // Struct: name and GAD type id
 };
 
@@ -31,13 +31,13 @@ struct Plan {
 	};
 	const Options *options = nullptr;
 	const Selection *selection = nullptr;
-	std::vector<GadType> types; // in creation order: a type comes after the types it contains
-	std::vector<int> gad_of;    // model type id -> GAD type id (-1: not used)
-	std::vector<int> class_gad_type;  // class index -> GAD type id
-	int unit_gad = -1;		  // the GAD's Unit type (a release function returns it)
-	std::vector<std::string> symbols; // per model function
-	std::vector<std::string> type_symbols;		    // per class: its xp_type_info
-	std::vector<std::string> release_symbols;	    // per class: its release function
+	std::vector<GadType> types;		  // in creation order: a type comes after the types it contains
+	std::vector<int> gad_of;		  // model type id -> GAD type id (-1: not used)
+	std::vector<int> class_gad_type;	  // class index -> GAD type id
+	int unit_gad = -1;			  // the GAD's Unit type (a release function returns it)
+	std::vector<std::string> symbols;	  // per model function
+	std::vector<std::string> type_symbols;	  // per class: its xp_type_info
+	std::vector<std::string> release_symbols; // per class: its release function
 	std::vector<std::optional<Conversion>> conversions; // per model function
 
 	const Extraction &model() const { return selection->model; }

@@ -45,12 +45,11 @@ struct Indirection {
 	std::string why;
 
 	std::string key() const {
-		return std::to_string(static_cast<int>(extent)) + ":" + std::to_string(count) +
-		       ":" + std::to_string(param) + ":" + (has_receiver ? "m" : "-") +
-		       (nullable ? "n" : "-") + (writable ? "w" : "-") +
-		       std::to_string(static_cast<int>(lifetime)) +
-		       std::to_string(static_cast<int>(aliasing)) + ":" +
-		       std::to_string(static_cast<int>(decided_by)) + ":" + why;
+		return std::to_string(static_cast<int>(extent)) + ":" + std::to_string(count) + ":" +
+		       std::to_string(param) + ":" + (has_receiver ? "m" : "-") + (nullable ? "n" : "-") +
+		       (writable ? "w" : "-") + std::to_string(static_cast<int>(lifetime)) +
+		       std::to_string(static_cast<int>(aliasing)) + ":" + std::to_string(static_cast<int>(decided_by)) +
+		       ":" + why;
 	}
 };
 

@@ -18,8 +18,7 @@ std::optional<std::pair<std::string, std::string>> split_name(const std::string 
 		return std::pair{std::string(), path};
 	}
 
-	for (size_t slash = path.find('/'); slash != std::string::npos;
-	     slash = path.find('/', slash + 1)) {
+	for (size_t slash = path.find('/'); slash != std::string::npos; slash = path.find('/', slash + 1)) {
 		if (slash <= 155 && path.size() - slash - 1 <= 100) {
 			return std::pair{path.substr(0, slash), path.substr(slash + 1)};
 		}
@@ -58,8 +57,7 @@ std::string octal(size_t width, unsigned long n) {
 	return std::string(buf) + '\0';
 }
 
-std::array<char, block> header(const std::string &prefix, const std::string &name, size_t size,
-			       char typeflag = '0') {
+std::array<char, block> header(const std::string &prefix, const std::string &name, size_t size, char typeflag = '0') {
 	std::array<char, block> h{};
 	put(h, 0, name);
 	put(h, 100, octal(8, 0644));

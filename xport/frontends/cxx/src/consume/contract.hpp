@@ -32,9 +32,8 @@ namespace contracts {
 template <> struct Vocabulary<Transfer> {
 	static constexpr Transfer last = Transfer::Observe;
 	static constexpr Named<Transfer> names[] = {
-	    {Transfer::Copy, "copy"},	    {Transfer::Move, "move"},
-	    {Transfer::Borrow, "borrow"},   {Transfer::Share, "share"},
-	    {Transfer::Observe, "observe"},
+	    {Transfer::Copy, "copy"},	{Transfer::Move, "move"},	{Transfer::Borrow, "borrow"},
+	    {Transfer::Share, "share"}, {Transfer::Observe, "observe"},
 	};
 };
 } // namespace contracts
@@ -58,9 +57,9 @@ std::expected<contracts::FactSet, std::string> parse_consume_facts(std::string_v
 
 class ConsumeResolver {
 public:
-	static std::expected<ConsumeResolver, std::string>
-	make(const std::vector<std::string> &facts, const std::vector<std::string> &rules,
-	     RuleProfile profile = RuleProfile::Modern);
+	static std::expected<ConsumeResolver, std::string> make(const std::vector<std::string> &facts,
+								const std::vector<std::string> &rules,
+								RuleProfile profile = RuleProfile::Modern);
 	ConsumeResolver(ConsumeResolver &&) noexcept;
 	ConsumeResolver &operator=(ConsumeResolver &&) noexcept;
 	~ConsumeResolver();

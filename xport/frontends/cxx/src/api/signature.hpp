@@ -20,13 +20,10 @@ struct SignaturePosition {
 	std::vector<std::string> scope;
 };
 
-inline std::string instance_of(const Function &f) {
-	return f.where.file + ":" + std::to_string(f.where.line);
-}
+inline std::string instance_of(const Function &f) { return f.where.file + ":" + std::to_string(f.where.line); }
 
 inline SignaturePosition function_position(const Function &f) {
-	return {f.qualified_name(), instance_of(f), function_target,
-		"function " + f.qualified_name(), f.scope};
+	return {f.qualified_name(), instance_of(f), function_target, "function " + f.qualified_name(), f.scope};
 }
 
 inline SignaturePosition parameter_position(const Function &f, const Parameter &p) {
@@ -39,13 +36,13 @@ inline SignaturePosition result_position(const Function &f) {
 
 class PositionLedger {
 public:
-	void record(const std::string &declaration, const std::string &instance,
-		    const std::string &parameter, const std::string &path) {
+	void record(const std::string &declaration, const std::string &instance, const std::string &parameter,
+		    const std::string &path) {
 		seen_.insert(key(declaration, instance, parameter, path));
 	}
 
-	bool contains(const std::string &declaration, const std::string &instance,
-		      const std::string &parameter, const std::string &path) const {
+	bool contains(const std::string &declaration, const std::string &instance, const std::string &parameter,
+		      const std::string &path) const {
 		return seen_.contains(key(declaration, instance, parameter, path));
 	}
 

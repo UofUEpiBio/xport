@@ -43,12 +43,11 @@ ExceptionResolver::ExceptionResolver(ExceptionResolver &&) noexcept = default;
 ExceptionResolver &ExceptionResolver::operator=(ExceptionResolver &&) noexcept = default;
 ExceptionResolver::~ExceptionResolver() = default;
 
-std::expected<ExceptionResolver, std::string>
-ExceptionResolver::make(const std::vector<std::string> &facts,
-			const std::vector<std::string> &rules, RuleProfile profile) {
-	auto client = contracts::Client::make(
-	    exception_schema(), {facts, rules, "frontend.cxx.exception_rules", profile},
-	    conventions());
+std::expected<ExceptionResolver, std::string> ExceptionResolver::make(const std::vector<std::string> &facts,
+								      const std::vector<std::string> &rules,
+								      RuleProfile profile) {
+	auto client = contracts::Client::make(exception_schema(),
+					      {facts, rules, "frontend.cxx.exception_rules", profile}, conventions());
 	if (!client) {
 		return std::unexpected(client.error());
 	}
@@ -65,10 +64,8 @@ ExceptionResolver::status_only(const ExceptionSite &site, const contracts::FactS
 	}
 
 	Decision out;
-	out.status_only =
-	    contracts::get(resolved->effective, exception_facts::reporting) == Reporting::Status;
-	if (const auto origin =
-		resolved->origins.find(std::string(exception_facts::reporting.name));
+	out.status_only = contracts::get(resolved->effective, exception_facts::reporting) == Reporting::Status;
+	if (const auto origin = resolved->origins.find(std::string(exception_facts::reporting.name));
 	    origin != resolved->origins.end()) {
 		out.stated_by = contracts::stated_by(origin->second);
 	}

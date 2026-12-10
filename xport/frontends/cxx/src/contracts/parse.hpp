@@ -36,8 +36,7 @@ struct Predicate {
 	std::set<std::string> reads; // the `resolved.` facts it reads
 };
 
-std::expected<Predicate, std::string> parse_predicate(const std::string &source,
-						      const FieldTable &fields);
+std::expected<Predicate, std::string> parse_predicate(const std::string &source, const FieldTable &fields);
 
 std::expected<FactSet, std::string> parse_fact_list(const Schema &schema, std::string_view text);
 
@@ -60,8 +59,8 @@ struct RuleEntry {
 
 RuleEntry parse_rule_entry(std::string_view raw);
 
-std::expected<std::vector<Entry>, std::string>
-parse_entry_list(const Schema &schema, const std::vector<std::string> &entries);
+std::expected<std::vector<Entry>, std::string> parse_entry_list(const Schema &schema,
+								const std::vector<std::string> &entries);
 
 } // namespace xport::contracts
 

@@ -45,31 +45,28 @@ const contracts::SchemaBuilder<OwnershipSite> &binding() {
 
 		// The native type settles it. Only a raw pointer to a class may be taken over by
 		// the consumer.
-		out.fact(ownership, {.asked = [](const OwnershipSite &s) {
-				 return s.handle && s.form == Form::Pointer;
-			 }});
+		out.fact(ownership,
+			 {.asked = [](const OwnershipSite &s) { return s.handle && s.form == Form::Pointer; }});
 		out.fact(parent, {.depends_on = {ownership},
 				  .tags = {"self", "static", "unknown", "param"},
 				  .expected = "self, static, unknown or param:NAME",
 				  .parse = parse_parent});
 
-		out.constraint(
-		    "ownership-matches-the-type",
-		    [](const OwnershipSite &site, const FactSet &facts,
-		       const contracts::Origins &) -> std::optional<std::string> {
-			    const auto own = contracts::get(facts, ownership);
-			    if (own && *own != site.native &&
-				!(site.handle && site.form == Form::Pointer &&
-				  *own == Own::Owned)) {
-				    return "ownership:" + std::string(contracts::label_of(*own)) +
-					   " contradicts the result type, which is " +
-					   std::string(contracts::label_of(site.native)) +
-					   (*own == Own::Owned ? " (only a raw pointer to a class "
-								 "can be taken over)"
-							       : "");
-			    }
-			    return std::nullopt;
-		    });
+		out.constraint("ownership-matches-the-type",
+			       [](const OwnershipSite &site, const FactSet &facts,
+				  const contracts::Origins &) -> std::optional<std::string> {
+				       const auto own = contracts::get(facts, ownership);
+				       if (own && *own != site.native &&
+					   !(site.handle && site.form == Form::Pointer && *own == Own::Owned)) {
+					       return "ownership:" + std::string(contracts::label_of(*own)) +
+						      " contradicts the result type, which is " +
+						      std::string(contracts::label_of(site.native)) +
+						      (*own == Own::Owned ? " (only a raw pointer to a class "
+									    "can be taken over)"
+									  : "");
+				       }
+				       return std::nullopt;
+			       });
 		out.constraint(
 		    "a-stated-parent-needs-a-borrowed-class-result",
 		    [](const OwnershipSite &site, const FactSet &facts,
@@ -79,51 +76,45 @@ const contracts::SchemaBuilder<OwnershipSite> &binding() {
 				    return std::nullopt;
 			    }
 			    if (contracts::get(facts, ownership) != Own::Borrowed) {
-				    return "parent:" + stated +
-					   " only applies to a borrowed result, but this one is " +
-					   std::string(
-					       contracts::label_of(contracts::get(facts, ownership)
-								       .value_or(Own::Owned)));
+				    return "parent:" + stated + " only applies to a borrowed result, but this one is " +
+					   std::string(contracts::label_of(
+					       contracts::get(facts, ownership).value_or(Own::Owned)));
 			    }
 			    if (!site.handle && !site.borrowed_vector) {
-				    return "parent:" + stated +
-					   " only applies to a class result, but this one is not";
+				    return "parent:" + stated + " only applies to a class result, but this one is not";
 			    }
 			    return std::nullopt;
 		    });
 		out.constraint("parent-self-needs-a-receiver",
 			       [](const OwnershipSite &site, const FactSet &facts,
 				  const contracts::Origins &) -> std::optional<std::string> {
-				       if (contracts::tag_of(parent_of(facts)) == "self" &&
-					   !site.has_receiver) {
+				       if (contracts::tag_of(parent_of(facts)) == "self" && !site.has_receiver) {
 					       return "parent:self needs a member function, but "
 						      "this is a free "
 						      "function";
 				       }
 				       return std::nullopt;
 			       });
-		out.constraint(
-		    "parent-param-names-a-class-parameter",
-		    [](const OwnershipSite &site, const FactSet &facts,
-		       const contracts::Origins &) -> std::optional<std::string> {
-			    const std::string stated = parent_of(facts);
-			    if (contracts::tag_of(stated) != "param") {
-				    return std::nullopt;
-			    }
-			    const std::string name = stated.substr(param_prefix.size());
-			    const auto named =
-				std::ranges::find(site.candidates, name, &ParentCandidate::name);
-			    if (named == site.candidates.end()) {
-				    return "parent:param:" + name +
-					   " names no parameter of this function";
-			    }
-			    if (!named->borrowed_handle) {
-				    return "parent:param:" + name +
-					   " must be a class parameter passed by pointer or "
-					   "reference";
-			    }
-			    return std::nullopt;
-		    });
+		out.constraint("parent-param-names-a-class-parameter",
+			       [](const OwnershipSite &site, const FactSet &facts,
+				  const contracts::Origins &) -> std::optional<std::string> {
+				       const std::string stated = parent_of(facts);
+				       if (contracts::tag_of(stated) != "param") {
+					       return std::nullopt;
+				       }
+				       const std::string name = stated.substr(param_prefix.size());
+				       const auto named =
+					   std::ranges::find(site.candidates, name, &ParentCandidate::name);
+				       if (named == site.candidates.end()) {
+					       return "parent:param:" + name + " names no parameter of this function";
+				       }
+				       if (!named->borrowed_handle) {
+					       return "parent:param:" + name +
+						      " must be a class parameter passed by pointer or "
+						      "reference";
+				       }
+				       return std::nullopt;
+			       });
 		return out;
 	}();
 	return builder;
@@ -161,11 +152,9 @@ OwnershipResolver::OwnershipResolver(OwnershipResolver &&) noexcept = default;
 OwnershipResolver &OwnershipResolver::operator=(OwnershipResolver &&) noexcept = default;
 OwnershipResolver::~OwnershipResolver() = default;
 
-std::expected<OwnershipResolver, std::string>
-OwnershipResolver::make(const OwnershipSettings &settings) {
+std::expected<OwnershipResolver, std::string> OwnershipResolver::make(const OwnershipSettings &settings) {
 	auto client = contracts::Client::make(
-	    ownership_schema(),
-	    {settings.facts, settings.rules, "frontend.cxx.ownership_rules", settings.profile},
+	    ownership_schema(), {settings.facts, settings.rules, "frontend.cxx.ownership_rules", settings.profile},
 	    builtin_rules());
 	if (!client) {
 		return std::unexpected(client.error());
@@ -174,10 +163,10 @@ OwnershipResolver::make(const OwnershipSettings &settings) {
 	return OwnershipResolver(std::move(*client));
 }
 
-std::expected<ResultOwnership, std::string>
-OwnershipResolver::resolve(const OwnershipSite &site, const contracts::FactSet &directives) {
-	auto resolved = client_.resolve(ownership_engine_site(site), directives,
-					{site.declaration, return_position, ""});
+std::expected<ResultOwnership, std::string> OwnershipResolver::resolve(const OwnershipSite &site,
+								       const contracts::FactSet &directives) {
+	auto resolved =
+	    client_.resolve(ownership_engine_site(site), directives, {site.declaration, return_position, ""});
 	if (!resolved) {
 		return std::unexpected(resolved.error());
 	}
@@ -186,8 +175,7 @@ OwnershipResolver::resolve(const OwnershipSite &site, const contracts::FactSet &
 	out.own = contracts::get(resolved->effective, ownership).value_or(Own::Owned);
 	const std::string stated = parent_of(resolved->effective);
 	out.parent_stated = !stated.empty();
-	if (const auto origin = resolved->origins.find(std::string(parent.name));
-	    origin != resolved->origins.end()) {
+	if (const auto origin = resolved->origins.find(std::string(parent.name)); origin != resolved->origins.end()) {
 		out.parent_by = contracts::stated_by(origin->second);
 	}
 

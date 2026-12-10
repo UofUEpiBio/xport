@@ -15,8 +15,7 @@ struct Reading {
 
 Value read_field(const std::string &name, const Reading &at) {
 	if (name.starts_with(resolved_prefix)) {
-		const auto found =
-		    at.resolved.find(name.substr(std::string_view(resolved_prefix).size()));
+		const auto found = at.resolved.find(name.substr(std::string_view(resolved_prefix).size()));
 		if (found == at.resolved.end()) {
 			return {};
 		}
@@ -45,8 +44,7 @@ bool in_namespace(const std::string &prefix, const std::vector<std::string> &sco
 		start = at + 2;
 	}
 
-	return wanted.size() <= scope.size() &&
-	       std::equal(wanted.begin(), wanted.end(), scope.begin());
+	return wanted.size() <= scope.size() && std::equal(wanted.begin(), wanted.end(), scope.begin());
 }
 
 bool holds(const Node &n, const Reading &at) {
@@ -139,16 +137,14 @@ struct Engine::Impl {
 		}
 	}
 
-	std::expected<std::vector<std::string>, std::string>
-	sorted(const std::vector<Rule> &with_rules) const {
+	std::expected<std::vector<std::string>, std::string> sorted(const std::vector<Rule> &with_rules) const {
 		std::unordered_map<std::string, std::set<std::string>> after;
 		std::unordered_map<std::string, std::string> why;
 		for (const FactDef &def : schema.facts) {
 			after[def.name];
 			for (const std::string &dependency : def.depends_on) {
 				if (fact(dependency) == nullptr) {
-					return std::unexpected("fact '" + def.name +
-							       "' depends on unknown fact '" +
+					return std::unexpected("fact '" + def.name + "' depends on unknown fact '" +
 							       dependency + "'");
 				}
 
@@ -162,10 +158,9 @@ struct Engine::Impl {
 				for (const std::string &read : rule.reads) {
 					after[name].insert(read);
 					if (name == read) {
-						return std::unexpected(
-						    "rule '" + rule.name + "' sets " + name +
-						    " from its own resolution: " + name + " -> " +
-						    name);
+						return std::unexpected("rule '" + rule.name + "' sets " + name +
+								       " from its own resolution: " + name + " -> " +
+								       name);
 					}
 				}
 			}
@@ -177,9 +172,8 @@ struct Engine::Impl {
 			bool progress = false;
 			for (const FactDef &def : schema.facts) {
 				if (placed.contains(def.name) ||
-				    !std::ranges::all_of(
-					after[def.name],
-					[&](const std::string &d) { return placed.contains(d); })) {
+				    !std::ranges::all_of(after[def.name],
+							 [&](const std::string &d) { return placed.contains(d); })) {
 					continue;
 				}
 
@@ -198,9 +192,8 @@ struct Engine::Impl {
 		return out;
 	}
 
-	std::string
-	cycle_through(const std::unordered_map<std::string, std::set<std::string>> &after,
-		      const std::set<std::string> &placed) const {
+	std::string cycle_through(const std::unordered_map<std::string, std::set<std::string>> &after,
+				  const std::set<std::string> &placed) const {
 		std::string start;
 		for (const FactDef &def : schema.facts) {
 			if (!placed.contains(def.name)) {
@@ -234,8 +227,8 @@ struct Engine::Impl {
 
 	std::string noun() const { return schema.noun; }
 
-	std::expected<std::optional<const Rule *>, std::string>
-	from_rules(const std::string &name, const Site &site, const FactSet &effective) {
+	std::expected<std::optional<const Rule *>, std::string> from_rules(const std::string &name, const Site &site,
+									   const FactSet &effective) {
 		for (const Tier tier : {Tier::Project, Tier::Profile}) {
 			std::vector<Rule *> hits;
 			size_t best = 0;
@@ -254,10 +247,9 @@ struct Engine::Impl {
 
 			for (Rule *rule : hits) {
 				if (rule->facts.at(name) != hits[0]->facts.at(name)) {
-					return std::unexpected(
-					    site.where + ": rules '" + hits[0]->name + "' and '" +
-					    rule->name +
-					    "' are equally specific and disagree about " + name);
+					return std::unexpected(site.where + ": rules '" + hits[0]->name + "' and '" +
+							       rule->name +
+							       "' are equally specific and disagree about " + name);
 				}
 			}
 
@@ -301,8 +293,7 @@ std::expected<FactSet, std::string> Engine::parse_facts(std::string_view text) c
 	return parse_fact_list(impl_->schema, text);
 }
 
-std::expected<void, std::string> Engine::add_rules(Tier tier,
-						   const std::vector<std::string> &entries) {
+std::expected<void, std::string> Engine::add_rules(Tier tier, const std::vector<std::string> &entries) {
 	std::vector<Rule> added;
 	for (const std::string &entry : entries) {
 		auto parsed = parse_rule(impl_->schema, impl_->fields, entry);
@@ -328,8 +319,7 @@ std::expected<void, std::string> Engine::add_rules(Tier tier,
 	return {};
 }
 
-std::expected<void, std::string> Engine::load_rules(RuleProfile profile,
-						    const std::vector<std::string> &conventions,
+std::expected<void, std::string> Engine::load_rules(RuleProfile profile, const std::vector<std::string> &conventions,
 						    const std::vector<std::string> &entries) {
 	if (profile == RuleProfile::Modern) {
 		if (auto added = add_rules(Tier::Profile, conventions); !added) {
@@ -339,14 +329,12 @@ std::expected<void, std::string> Engine::load_rules(RuleProfile profile,
 	}
 
 	const auto builtin = [&](const std::string &name) {
-		return std::ranges::any_of(impl_->rules, [&](const Rule &rule) {
-			return rule.tier == Tier::Profile && rule.name == name;
-		});
+		return std::ranges::any_of(
+		    impl_->rules, [&](const Rule &rule) { return rule.tier == Tier::Profile && rule.name == name; });
 	};
 	const auto drop = [&](const std::string &name) {
-		std::erase_if(impl_->rules, [&](const Rule &rule) {
-			return rule.tier == Tier::Profile && rule.name == name;
-		});
+		std::erase_if(impl_->rules,
+			      [&](const Rule &rule) { return rule.tier == Tier::Profile && rule.name == name; });
 	};
 
 	std::vector<std::string> project;
@@ -354,10 +342,9 @@ std::expected<void, std::string> Engine::load_rules(RuleProfile profile,
 		const RuleEntry entry = parse_rule_entry(raw);
 		if (entry.kind == RuleEntry::Kind::Delete) {
 			if (!builtin(entry.name)) {
-				return std::unexpected(
-				    "'" + entry.text + "': there is no built-in " + impl_->noun() +
-				    " rule named '" + entry.name + "' to delete" +
-				    (profile == RuleProfile::None ? " (the profile is none)" : ""));
+				return std::unexpected("'" + entry.text + "': there is no built-in " + impl_->noun() +
+						       " rule named '" + entry.name + "' to delete" +
+						       (profile == RuleProfile::None ? " (the profile is none)" : ""));
 			}
 
 			drop(entry.name);
@@ -378,8 +365,8 @@ std::expected<void, std::string> Engine::load_rules(RuleProfile profile,
 	return add_rules(Tier::Project, project);
 }
 
-std::expected<Resolution, std::string>
-Engine::resolve(const Site &site, const std::vector<Layer> &layers, const Request &request) {
+std::expected<Resolution, std::string> Engine::resolve(const Site &site, const std::vector<Layer> &layers,
+						       const Request &request) {
 	Impl &m = *impl_;
 	Resolution out;
 	for (const Layer &layer : layers) {
@@ -399,8 +386,7 @@ Engine::resolve(const Site &site, const std::vector<Layer> &layers, const Reques
 
 	for (const std::string &name : m.order) {
 		const FactDef &def = *m.fact(name);
-		if (out.facts.contains(name) || !def.rules_may_set ||
-		    (request.only && !request.only->contains(name)) ||
+		if (out.facts.contains(name) || !def.rules_may_set || (request.only && !request.only->contains(name)) ||
 		    (def.asked && !def.asked(site))) {
 			continue;
 		}
@@ -443,13 +429,12 @@ Engine::resolve(const Site &site, const std::vector<Layer> &layers, const Reques
 	for (const std::string &name : m.order) {
 		const FactDef &def = *m.fact(name);
 		const auto found = out.effective.find(name);
-		const bool known = found != out.effective.end() &&
-				   !std::holds_alternative<std::monostate>(found->second);
+		const bool known =
+		    found != out.effective.end() && !std::holds_alternative<std::monostate>(found->second);
 		if (!known && def.required && def.required(site, out.effective)) {
 			return std::unexpected(
 			    site.where + ": " +
-			    (def.missing ? def.missing(site)
-					 : "missing " + m.noun() + " fact '" + name + "'"));
+			    (def.missing ? def.missing(site) : "missing " + m.noun() + " fact '" + name + "'"));
 		}
 	}
 
@@ -460,8 +445,7 @@ std::vector<std::string> Engine::unused_rules() const {
 	std::vector<std::string> out;
 	for (const Rule &rule : impl_->rules) {
 		if (rule.tier == Tier::Project && !rule.used) {
-			out.push_back(impl_->noun() + " rule '" + rule.name +
-				      "' answered no question");
+			out.push_back(impl_->noun() + " rule '" + rule.name + "' answered no question");
 		}
 	}
 
@@ -471,18 +455,17 @@ std::vector<std::string> Engine::unused_rules() const {
 const Schema &Engine::schema() const { return impl_->schema; }
 const std::vector<std::string> &Engine::order() const { return impl_->order; }
 
-std::expected<std::vector<Entry>, std::string>
-parse_entries(const Engine &engine, const std::vector<std::string> &entries) {
+std::expected<std::vector<Entry>, std::string> parse_entries(const Engine &engine,
+							     const std::vector<std::string> &entries) {
 	return parse_entry_list(engine.schema(), entries);
 }
 
-FactSet EntryTable::lookup(const std::string &declaration, const std::string &parameter,
-			   const std::string &path, bool &any) {
+FactSet EntryTable::lookup(const std::string &declaration, const std::string &parameter, const std::string &path,
+			   bool &any) {
 	FactSet out;
 	for (size_t i = 0; i < entries_.size(); i++) {
 		const Entry &entry = entries_[i];
-		if (entry.declaration == declaration && entry.parameter == parameter &&
-		    entry.path == path) {
+		if (entry.declaration == declaration && entry.parameter == parameter && entry.path == path) {
 			overlay(out, entry.facts);
 			used_[i] = true;
 			any = true;
@@ -497,10 +480,8 @@ std::vector<std::string> EntryTable::unused(const std::string &noun) const {
 	for (size_t i = 0; i < entries_.size(); i++) {
 		if (!used_[i]) {
 			const Entry &entry = entries_[i];
-			out.push_back(noun + " fact for '" + entry.declaration + "' parameter '" +
-				      entry.parameter +
-				      (entry.path.empty() ? "" : "#" + entry.path) +
-				      "' matched no " + noun);
+			out.push_back(noun + " fact for '" + entry.declaration + "' parameter '" + entry.parameter +
+				      (entry.path.empty() ? "" : "#" + entry.path) + "' matched no " + noun);
 		}
 	}
 
@@ -530,8 +511,7 @@ std::expected<Client, std::string> Client::make(Schema schema, const Settings &s
 		return std::unexpected(entries.error());
 	}
 
-	if (auto loaded = engine->load_rules(settings.profile, conventions, settings.rules);
-	    !loaded) {
+	if (auto loaded = engine->load_rules(settings.profile, conventions, settings.rules); !loaded) {
 		return std::unexpected(settings.rules_key + ": " + loaded.error());
 	}
 
@@ -540,23 +520,20 @@ std::expected<Client, std::string> Client::make(Schema schema, const Settings &s
 	return Client(std::move(impl));
 }
 
-std::expected<Resolution, std::string> Client::resolve(const Site &site, const FactSet &stated,
-						       const Target &target,
+std::expected<Resolution, std::string> Client::resolve(const Site &site, const FactSet &stated, const Target &target,
 						       const Request &request) {
 	bool any = false;
-	FactSet configured =
-	    impl_->table.lookup(target.declaration, target.parameter, target.path, any);
+	FactSet configured = impl_->table.lookup(target.declaration, target.parameter, target.path, any);
 	const auto defined = [&](FactSet &facts) {
 		std::erase_if(facts, [&](const auto &item) {
-			return std::ranges::none_of(
-			    impl_->engine.schema().facts,
-			    [&](const FactDef &d) { return d.name == item.first; });
+			return std::ranges::none_of(impl_->engine.schema().facts,
+						    [&](const FactDef &d) { return d.name == item.first; });
 		});
 	};
 	FactSet own = stated;
 	defined(own);
-	return impl_->engine.resolve(
-	    site, {{"directive", std::move(own)}, {"config fact", std::move(configured)}}, request);
+	return impl_->engine.resolve(site, {{"directive", std::move(own)}, {"config fact", std::move(configured)}},
+				     request);
 }
 
 std::vector<std::string> Client::unused() const {

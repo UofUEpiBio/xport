@@ -31,9 +31,7 @@ typedef struct xp_error {
 	char *type_name; /* owned: provider exception type, or "" */
 } xp_error;
 
-static inline char *
-xp_dup_cstr(const char *s)
-{
+static inline char *xp_dup_cstr(const char *s) {
 	size_t n = strlen(s) + 1;
 	char *p = (char *)malloc(n);
 	if (p != NULL) {
@@ -43,9 +41,7 @@ xp_dup_cstr(const char *s)
 	return p;
 }
 
-static inline xp_error *
-xp_error_new(xp_error_kind kind, const char *message, const char *type_name)
-{
+static inline xp_error *xp_error_new(xp_error_kind kind, const char *message, const char *type_name) {
 	xp_error *e = (xp_error *)malloc(sizeof(*e));
 	if (e == NULL) {
 		return NULL;
@@ -57,9 +53,7 @@ xp_error_new(xp_error_kind kind, const char *message, const char *type_name)
 	return e;
 }
 
-static inline void
-xp_error_free(xp_error *e)
-{
+static inline void xp_error_free(xp_error *e) {
 	if (e != NULL) {
 		free(e->message);
 		free(e->type_name);
@@ -71,7 +65,6 @@ typedef struct xp_release {
 	void (*fn)(void *ctx);
 	void *ctx;
 } xp_release;
-
 
 typedef enum xp_dtype {
 	XP_BOOL = 1, /* uint8_t */
@@ -124,9 +117,7 @@ typedef struct xp_array {
 	xp_release owner;
 } xp_array;
 
-static inline int
-xp_array_index(const xp_array *array, size_t logical, size_t *out)
-{
+static inline int xp_array_index(const xp_array *array, size_t logical, size_t *out) {
 	if (array->rank == 0 || array->shape == NULL || array->strides == NULL) {
 		return 0;
 	}
@@ -159,22 +150,17 @@ xp_array_index(const xp_array *array, size_t logical, size_t *out)
 	return 1;
 }
 
-static inline const void *
-xp_array_dense_data(const xp_array *array, size_t width)
-{
-	if (width == 0 || array->rank != 1 || array->shape == NULL || array->strides == NULL ||
-	    array->shape[0] == 0 || array->strides[0] != 1 || array->data == NULL ||
-	    array->offset >= array->capacity || array->shape[0] > array->capacity - array->offset ||
-	    array->capacity > SIZE_MAX / width) {
+static inline const void *xp_array_dense_data(const xp_array *array, size_t width) {
+	if (width == 0 || array->rank != 1 || array->shape == NULL || array->strides == NULL || array->shape[0] == 0 ||
+	    array->strides[0] != 1 || array->data == NULL || array->offset >= array->capacity ||
+	    array->shape[0] > array->capacity - array->offset || array->capacity > SIZE_MAX / width) {
 		return NULL;
 	}
 
 	return (const unsigned char *)array->data + array->offset * width;
 }
 
-static inline uint32_t
-xp_array_layout_flags(const xp_array *array)
-{
+static inline uint32_t xp_array_layout_flags(const xp_array *array) {
 	if (array->rank == 0 || array->shape == NULL || array->strides == NULL) {
 		return 0;
 	}
@@ -221,10 +207,9 @@ typedef struct xp_accessor {
 	void *ctx;
 	xp_status (*size)(void *ctx, size_t *out, xp_error **err);
 	xp_status (*get)(void *ctx, size_t index, void *out, xp_error **err);
-	xp_status (*set)(void *ctx, size_t index, const void *value, xp_error **err); /* optional */
-	xp_status (*iterate)(void *ctx, xp_status (*visit)(void *user, const void *elem),
-	    void *user, /* optional */
-	    xp_error **err);
+	xp_status (*set)(void *ctx, size_t index, const void *value, xp_error **err);		      /* optional */
+	xp_status (*iterate)(void *ctx, xp_status (*visit)(void *user, const void *elem), void *user, /* optional */
+			     xp_error **err);
 	xp_release release;
 } xp_accessor;
 
@@ -248,8 +233,8 @@ typedef struct xp_callback_inout {
 } xp_callback_inout;
 
 typedef xp_status (*xp_callback_sink)(void *context, const void *value, xp_error **error);
-typedef xp_status (*xp_callback_fn)(void *userdata, const void *const *args, xp_callback_sink sink,
-    void *context, xp_error **error);
+typedef xp_status (*xp_callback_fn)(void *userdata, const void *const *args, xp_callback_sink sink, void *context,
+				    xp_error **error);
 typedef struct xp_callback {
 	xp_callback_fn fn;
 	void *userdata;

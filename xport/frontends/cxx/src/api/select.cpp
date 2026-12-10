@@ -10,8 +10,7 @@ namespace xport {
 namespace {
 
 bool excluded(const Function &f, const std::vector<std::string> &namespaces) {
-	return std::ranges::any_of(
-	    f.scope, [&](const std::string &s) { return std::ranges::contains(namespaces, s); });
+	return std::ranges::any_of(f.scope, [&](const std::string &s) { return std::ranges::contains(namespaces, s); });
 }
 
 } // namespace
@@ -30,17 +29,15 @@ Selection select(const Options &options, Extraction in) {
 	for (Function &f : in.functions) {
 		if (f.owner < 0 && f.kind == FunctionKind::Free) {
 			if (excluded(f, options.exclude_namespaces)) {
-				model.skipped.push_back({f.qualified_name(), f.where.file,
-							 f.where.line, "in an excluded namespace",
-							 true});
+				model.skipped.push_back(
+				    {f.qualified_name(), f.where.file, f.where.line, "in an excluded namespace", true});
 
 				continue;
 			}
 
 			if (!relative_to_roots(f.where.file, options.include_roots)) {
-				model.skipped.push_back(
-				    {f.qualified_name(), f.where.file, f.where.line,
-				     "declared outside the include roots", true});
+				model.skipped.push_back({f.qualified_name(), f.where.file, f.where.line,
+							 "declared outside the include roots", true});
 
 				continue;
 			}
@@ -77,12 +74,9 @@ Selection select(const Options &options, Extraction in) {
 	// declaration order.
 	std::ranges::stable_sort(model.functions, [&](const Function &a, const Function &b) {
 		const auto key = [&](const Function &f) {
-			return f.owner < 0
-				   ? std::pair<std::string, std::string>("", f.qualified_name())
-				   : std::pair<std::string, std::string>(
-					 model.classes[static_cast<size_t>(f.owner)]
-					     .qualified_name(),
-					 "");
+			return f.owner < 0 ? std::pair<std::string, std::string>("", f.qualified_name())
+					   : std::pair<std::string, std::string>(
+						 model.classes[static_cast<size_t>(f.owner)].qualified_name(), "");
 		};
 		return key(a) < key(b);
 	});

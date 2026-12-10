@@ -78,10 +78,14 @@ check_arrays(void)
 		array.capacity = 1 + sample() % 120;
 		for (size_t row = 0; row < shape[0]; ++row) {
 			for (size_t col = 0; col < shape[1]; ++col) {
-				const ptrdiff_t expected = (ptrdiff_t)array.offset + (ptrdiff_t)row * strides[0] + (ptrdiff_t)col * strides[1];
-				const int valid = expected >= 0 && (size_t)expected < array.capacity;
+				const ptrdiff_t expected = (ptrdiff_t)array.offset +
+				    (ptrdiff_t)row * strides[0] + (ptrdiff_t)col * strides[1];
+				const int valid = expected >= 0 &&
+				    (size_t)expected < array.capacity;
 
-				if (xp_array_index(&array, row * shape[1] + col, &actual) != valid || (valid && actual != (size_t)expected)) {
+				if (xp_array_index(&array, row * shape[1] + col, &actual) !=
+					valid ||
+				    (valid && actual != (size_t)expected)) {
 					return 0;
 				}
 			}

@@ -13,9 +13,8 @@ namespace xport {
 std::string shim_header_name(const std::string &library) { return "xp_" + library + ".h"; }
 
 bool needs_release(Kind kind) {
-	return kind == Kind::String || kind == Kind::Struct || kind == Kind::Optional ||
-	       kind == Kind::Variant || kind == Kind::Tuple || kind == Kind::Array ||
-	       kind == Kind::Accessor || kind == Kind::Pointer;
+	return kind == Kind::String || kind == Kind::Struct || kind == Kind::Optional || kind == Kind::Variant ||
+	       kind == Kind::Tuple || kind == Kind::Array || kind == Kind::Accessor || kind == Kind::Pointer;
 }
 
 namespace {
@@ -44,28 +43,23 @@ bool c_keyword(const std::string &s) {
 	return words.contains(s);
 }
 
-std::expected<void, std::string> resolve_conversions(const Options &options,
-						     const Extraction &model, Plan &plan) {
+std::expected<void, std::string> resolve_conversions(const Options &options, const Extraction &model, Plan &plan) {
 	for (const auto &name : options.identity_types) {
 		if (std::ranges::find(options.value_types, name) != options.value_types.end()) {
-			return std::unexpected(name +
-					       ": configured as both a value and an identity type");
+			return std::unexpected(name + ": configured as both a value and an identity type");
 		}
 
 		if (std::ranges::none_of(model.classes, [&](const auto &cls) {
 			    return cls.qualified_name() == name || cls.cxx == "::" + name;
 		    })) {
-			return std::unexpected("frontend.cxx.identity_types: no eligible class " +
-					       name);
+			return std::unexpected("frontend.cxx.identity_types: no eligible class " + name);
 		}
 	}
 
 	for (const auto &name : options.value_types) {
-		if (std::ranges::none_of(model.structs, [&](const auto &record) {
-			    return record.cxx == "::" + name;
-		    })) {
-			return std::unexpected("frontend.cxx.value_types: no eligible aggregate " +
-					       name);
+		if (std::ranges::none_of(model.structs,
+					 [&](const auto &record) { return record.cxx == "::" + name; })) {
+			return std::unexpected("frontend.cxx.value_types: no eligible aggregate " + name);
 		}
 	}
 
@@ -73,8 +67,7 @@ std::expected<void, std::string> resolve_conversions(const Options &options,
 	std::set<std::string> owners;
 	for (const ValueProjection &projection : options.value_projections) {
 		const auto cls = std::ranges::find_if(model.classes, [&](const auto &c) {
-			return c.qualified_name() == projection.owner ||
-			       c.cxx == "::" + projection.owner;
+			return c.qualified_name() == projection.owner || c.cxx == "::" + projection.owner;
 		});
 		if (cls == model.classes.end() || !owners.insert(projection.owner).second) {
 			return std::unexpected("frontend.cxx.value_projections: expected one "
@@ -91,12 +84,9 @@ std::expected<void, std::string> resolve_conversions(const Options &options,
 			return type.kind == Kind::Class && static_cast<size_t>(type.decl) == owner;
 		};
 		auto find = [&](const std::string &name, auto matches) -> std::optional<size_t> {
-			const auto fn =
-			    std::ranges::find_if(model.functions, [&](const Function &f) {
-				    return (f.qualified_name() == name ||
-					    f.native_qualified_name == name) &&
-					   matches(f);
-			    });
+			const auto fn = std::ranges::find_if(model.functions, [&](const Function &f) {
+				return (f.qualified_name() == name || f.native_qualified_name == name) && matches(f);
+			});
 			if (fn == model.functions.end()) {
 				return std::nullopt;
 			}
@@ -110,33 +100,28 @@ std::expected<void, std::string> resolve_conversions(const Options &options,
 			}
 
 			if (f.kind == FunctionKind::Method) {
-				return f.const_method && static_cast<size_t>(f.owner) == owner &&
-				       f.params.empty();
+				return f.const_method && static_cast<size_t>(f.owner) == owner && f.params.empty();
 			}
 
 			return f.kind == FunctionKind::Free && f.params.size() == 1 &&
 			       f.params[0].use.form == Form::ConstLRef && is_owner(f.params[0].use);
 		});
 		if (!extract) {
-			return std::unexpected(
-			    projection.extract +
-			    ": expected a const extractor of a struct value for " +
-			    projection.owner);
+			return std::unexpected(projection.extract +
+					       ": expected a const extractor of a struct value for " +
+					       projection.owner);
 		}
 
 		plan.conversions[*extract] = Plan::Conversion{owner, Plan::ConversionKind::Extract};
 		if (projection.reconstruct) {
 			const int value_type = model.functions[*extract].ret.type;
-			const auto reconstruct =
-			    find(*projection.reconstruct, [&](const Function &f) {
-				    return f.kind == FunctionKind::Free && f.params.size() == 1 &&
-					   f.params[0].use.type == value_type &&
-					   (f.params[0].use.form == Form::Value ||
-					    f.params[0].use.form == Form::ConstLRef) &&
-					   is_owner(f.ret) &&
-					   (f.ret.form == Form::Value ||
-					    f.ret.form == Form::UniquePtr);
-			    });
+			const auto reconstruct = find(*projection.reconstruct, [&](const Function &f) {
+				return f.kind == FunctionKind::Free && f.params.size() == 1 &&
+				       f.params[0].use.type == value_type &&
+				       (f.params[0].use.form == Form::Value ||
+					f.params[0].use.form == Form::ConstLRef) &&
+				       is_owner(f.ret) && (f.ret.form == Form::Value || f.ret.form == Form::UniquePtr);
+			});
 			if (!reconstruct) {
 				return std::unexpected(*projection.reconstruct +
 						       ": expected a factory taking the projected "
@@ -144,8 +129,7 @@ std::expected<void, std::string> resolve_conversions(const Options &options,
 						       projection.owner);
 			}
 
-			plan.conversions[*reconstruct] =
-			    Plan::Conversion{owner, Plan::ConversionKind::Reconstruct};
+			plan.conversions[*reconstruct] = Plan::Conversion{owner, Plan::ConversionKind::Reconstruct};
 		}
 	}
 
@@ -218,11 +202,10 @@ public:
 			key = "e:" + std::to_string(t.decl);
 			break;
 		case Kind::Class: {
-			g.c_name = t.callback_handle == CallbackHandleForm::BorrowedResult
-				       ? "xp_callback_borrowed"
-				   : t.callback_handle ? "xp_callback_handle"
-				   : t.value_handle    ? "xp_value_handle"
-						       : "xp_handle";
+			g.c_name = t.callback_handle == CallbackHandleForm::BorrowedResult ? "xp_callback_borrowed"
+				   : t.callback_handle					   ? "xp_callback_handle"
+				   : t.value_handle					   ? "xp_value_handle"
+											   : "xp_handle";
 			key = g.c_name + ":" + std::to_string(t.decl);
 			break;
 		}
@@ -281,8 +264,8 @@ public:
 				g.c_name = "xp_array";
 			}
 
-			key = (t.callback_inout ? "cbref:" : "p:") + std::to_string(pointee) + ":" +
-			      t.indirection.key();
+			key =
+			    (t.callback_inout ? "cbref:" : "p:") + std::to_string(pointee) + ":" + t.indirection.key();
 			break;
 		}
 		case Kind::Callback:
@@ -302,9 +285,7 @@ public:
 		case Kind::Optional:
 		case Kind::Variant:
 		case Kind::Tuple: {
-			key = t.kind == Kind::Optional	? "o:"
-			      : t.kind == Kind::Variant ? "v:"
-							: "t:";
+			key = t.kind == Kind::Optional ? "o:" : t.kind == Kind::Variant ? "v:" : "t:";
 			for (int arg : t.args) {
 				const int id = use(arg);
 				if (id < 0) {
@@ -327,13 +308,10 @@ public:
 		}
 
 		if (auto it = by_key_.find(key); it != by_key_.end()) {
-			if (t.kind == Kind::Optional || t.kind == Kind::Variant ||
-			    t.kind == Kind::Tuple ||
-			    (t.kind == Kind::Pointer && !t.callback_inout &&
-			     t.indirection.extent == ExtentKind::One)) {
-				counters_[t.kind == Kind::Pointer
-					      ? Kind::Optional
-					      : t.kind]--; // the counted name was not used
+			if (t.kind == Kind::Optional || t.kind == Kind::Variant || t.kind == Kind::Tuple ||
+			    (t.kind == Kind::Pointer && !t.callback_inout && t.indirection.extent == ExtentKind::One)) {
+				counters_[t.kind == Kind::Pointer ? Kind::Optional
+								  : t.kind]--; // the counted name was not used
 			}
 
 			plan_.gad_of[static_cast<size_t>(model_type)] = it->second;
@@ -400,11 +378,9 @@ std::expected<Plan, std::string> make_plan(const Options &options, const Selecti
 	std::set<std::string> seen;
 	for (const Function &f : model.functions) {
 		const std::string symbol = shim_symbol(options.library, model, f);
-		plan.symbols.push_back(
-		    counts[symbol] > 1 ? shim_symbol(options.library, model, f, true) : symbol);
+		plan.symbols.push_back(counts[symbol] > 1 ? shim_symbol(options.library, model, f, true) : symbol);
 		if (!seen.insert(plan.symbols.back()).second) {
-			return std::unexpected("two functions map to the shim symbol " +
-					       plan.symbols.back());
+			return std::unexpected("two functions map to the shim symbol " + plan.symbols.back());
 		}
 	}
 
@@ -416,11 +392,9 @@ std::expected<Plan, std::string> make_plan(const Options &options, const Selecti
 		}
 
 		plan.release_symbols.push_back(release + c.name + "__release");
-		for (const std::string &symbol :
-		     {plan.type_symbols.back(), plan.release_symbols.back()}) {
+		for (const std::string &symbol : {plan.type_symbols.back(), plan.release_symbols.back()}) {
 			if (!seen.insert(symbol).second) {
-				return std::unexpected("two classes map to the shim symbol " +
-						       symbol);
+				return std::unexpected("two classes map to the shim symbol " + symbol);
 			}
 		}
 	}

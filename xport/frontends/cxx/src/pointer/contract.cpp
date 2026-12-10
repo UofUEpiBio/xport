@@ -28,8 +28,7 @@ const char *how_to_state() {
 }
 
 std::string missing(const char *fact, const char *choices) {
-	return std::string("missing pointer fact '") + fact + "' (" + choices + "); " +
-	       how_to_state();
+	return std::string("missing pointer fact '") + fact + "' (" + choices + "); " + how_to_state();
 }
 
 std::expected<Value, std::string> parse_extent(std::string_view value) {
@@ -59,8 +58,7 @@ std::expected<Value, std::string> parse_parent(std::string_view value) {
 
 	const auto suffix = value.substr(3);
 	size_t index = 0;
-	const auto [end, error] =
-	    std::from_chars(suffix.data(), suffix.data() + suffix.size(), index);
+	const auto [end, error] = std::from_chars(suffix.data(), suffix.data() + suffix.size(), index);
 	if (suffix.empty() || error != std::errc{} || end != suffix.data() + suffix.size()) {
 		return std::unexpected(expected);
 	}
@@ -82,9 +80,7 @@ constexpr contracts::Key<std::string> parent_fact{"parent"};
 
 bool is_pointer(const PointerSite &site) { return !site.reference; }
 
-std::string extent_text(const FactSet &facts) {
-	return contracts::get(facts, extent_fact).value_or("");
-}
+std::string extent_text(const FactSet &facts) { return contracts::get(facts, extent_fact).value_or(""); }
 
 bool is_one(const FactSet &facts) { return contracts::tag_of(extent_text(facts)) == extent_one; }
 
@@ -110,8 +106,7 @@ struct Stated {
 	    : extent(extent_text(facts)), kind(contracts::tag_of(extent)),
 	      writable(contracts::get(facts, writable_fact)),
 	      nullable(contracts::get(facts, nullable_fact).value_or(false)),
-	      lifetime(contracts::get(facts, lifetime_fact)),
-	      alias(contracts::get(facts, alias_fact)) {}
+	      lifetime(contracts::get(facts, lifetime_fact)), alias(contracts::get(facts, alias_fact)) {}
 
 	bool is_writable() const { return writable.value_or(false); }
 };
@@ -119,45 +114,40 @@ struct Stated {
 using Complaint = std::optional<std::string>;
 
 void add_constraints(contracts::SchemaBuilder<PointerSite> &out) {
-	const auto add = [&out](std::string name,
-				Complaint (*check)(const PointerSite &, const Stated &)) {
-		out.constraint(
-		    std::move(name),
-		    [check](const PointerSite &site, const FactSet &facts,
-			    const contracts::Origins &) { return check(site, Stated(facts)); });
+	const auto add = [&out](std::string name, Complaint (*check)(const PointerSite &, const Stated &)) {
+		out.constraint(std::move(name),
+			       [check](const PointerSite &site, const FactSet &facts, const contracts::Origins &) {
+				       return check(site, Stated(facts));
+			       });
 	};
 
-	add("writable-needs-a-writable-pointee",
-	    [](const PointerSite &site, const Stated &s) -> Complaint {
-		    if (s.writable == true && site.pointee_const) {
-			    return "writable:true contradicts the const pointee";
-		    }
-		    return std::nullopt;
-	    });
-	add("a-reference-has-extent-one",
-	    [](const PointerSite &site, const Stated &s) -> Complaint {
-		    if (site.reference && s.kind != extent_one) {
-			    return "a reference always refers to one value, so its extent must be "
-				   "one";
-		    }
-		    return std::nullopt;
-	    });
-	add("extent-param-names-another-parameter",
-	    [](const PointerSite &site, const Stated &s) -> Complaint {
-		    if (site.reference || s.kind != extent_param) {
-			    return std::nullopt;
-		    }
-		    if (!site.top_level_parameter) {
-			    return "extent:param:NAME only works when the pointer is a whole "
-				   "parameter, not inside a collection or callable";
-		    }
-		    const std::string name = s.extent.substr(std::string("param:").size());
-		    if (extent_parameter(site, name) < 0) {
-			    return "extent:param:" + name +
-				   " must name another parameter of this function";
-		    }
-		    return std::nullopt;
-	    });
+	add("writable-needs-a-writable-pointee", [](const PointerSite &site, const Stated &s) -> Complaint {
+		if (s.writable == true && site.pointee_const) {
+			return "writable:true contradicts the const pointee";
+		}
+		return std::nullopt;
+	});
+	add("a-reference-has-extent-one", [](const PointerSite &site, const Stated &s) -> Complaint {
+		if (site.reference && s.kind != extent_one) {
+			return "a reference always refers to one value, so its extent must be "
+			       "one";
+		}
+		return std::nullopt;
+	});
+	add("extent-param-names-another-parameter", [](const PointerSite &site, const Stated &s) -> Complaint {
+		if (site.reference || s.kind != extent_param) {
+			return std::nullopt;
+		}
+		if (!site.top_level_parameter) {
+			return "extent:param:NAME only works when the pointer is a whole "
+			       "parameter, not inside a collection or callable";
+		}
+		const std::string name = s.extent.substr(std::string("param:").size());
+		if (extent_parameter(site, name) < 0) {
+			return "extent:param:" + name + " must name another parameter of this function";
+		}
+		return std::nullopt;
+	});
 	add("a-reference-is-never-null", [](const PointerSite &site, const Stated &s) -> Complaint {
 		if (site.reference && s.nullable) {
 			return "a reference cannot be nullable";
@@ -172,64 +162,58 @@ void add_constraints(contracts::SchemaBuilder<PointerSite> &out) {
 
 		return std::nullopt;
 	});
-	add("provider-storage-lasts-the-call",
-	    [](const PointerSite &site, const Stated &s) -> Complaint {
-		    if (!site.input && s.lifetime && *s.lifetime != Lifetime::Call) {
-			    return "lifetime:" + std::string(contracts::label_of(*s.lifetime)) +
-				   " is not possible: the provider's storage is copied before the "
-				   "call "
-				   "returns";
-		    }
-		    return std::nullopt;
-	    });
-	add("object-lifetime-needs-an-object",
-	    [](const PointerSite &site, const Stated &s) -> Complaint {
-		    if (site.input && s.lifetime == Lifetime::Object && !site.has_object) {
-			    return "lifetime:object needs a receiver or constructed object to hold "
-				   "the "
-				   "storage; a free function can use lifetime:call or "
-				   "lifetime:program";
-		    }
-		    return std::nullopt;
-	    });
-	add("identity-aliasing-needs-another-pointer",
-	    [](const PointerSite &site, const Stated &s) -> Complaint {
-		    if (s.is_writable() && !site.nested && s.alias == Aliasing::Identity) {
-			    return "alias:identity needs another pointer in the same value to "
-				   "alias "
-				   "with";
-		    }
-		    return std::nullopt;
-	    });
-	add("identity-aliasing-is-unsupported",
-	    [](const PointerSite &site, const Stated &s) -> Complaint {
-		    if (s.is_writable() && site.nested && s.alias == Aliasing::Identity) {
-			    return "alias:identity is not supported yet (the shim cannot share "
-				   "pointee "
-				   "slots)";
-		    }
-		    return std::nullopt;
-	    });
+	add("provider-storage-lasts-the-call", [](const PointerSite &site, const Stated &s) -> Complaint {
+		if (!site.input && s.lifetime && *s.lifetime != Lifetime::Call) {
+			return "lifetime:" + std::string(contracts::label_of(*s.lifetime)) +
+			       " is not possible: the provider's storage is copied before the "
+			       "call "
+			       "returns";
+		}
+		return std::nullopt;
+	});
+	add("object-lifetime-needs-an-object", [](const PointerSite &site, const Stated &s) -> Complaint {
+		if (site.input && s.lifetime == Lifetime::Object && !site.has_object) {
+			return "lifetime:object needs a receiver or constructed object to hold "
+			       "the "
+			       "storage; a free function can use lifetime:call or "
+			       "lifetime:program";
+		}
+		return std::nullopt;
+	});
+	add("identity-aliasing-needs-another-pointer", [](const PointerSite &site, const Stated &s) -> Complaint {
+		if (s.is_writable() && !site.nested && s.alias == Aliasing::Identity) {
+			return "alias:identity needs another pointer in the same value to "
+			       "alias "
+			       "with";
+		}
+		return std::nullopt;
+	});
+	add("identity-aliasing-is-unsupported", [](const PointerSite &site, const Stated &s) -> Complaint {
+		if (s.is_writable() && site.nested && s.alias == Aliasing::Identity) {
+			return "alias:identity is not supported yet (the shim cannot share "
+			       "pointee "
+			       "slots)";
+		}
+		return std::nullopt;
+	});
 	// An unknown lifetime is not `call`, so a writable input pointer needs one stated.
-	add("a-writable-input-cannot-outlive-the-call",
-	    [](const PointerSite &site, const Stated &s) -> Complaint {
-		    if (site.input && s.is_writable() && s.lifetime != Lifetime::Call) {
-			    return "a writable pointer cannot outlive the call: the provider's "
-				   "later "
-				   "writes would not reach the consumer (use writable:false or "
-				   "lifetime:call)";
-		    }
-		    return std::nullopt;
-	    });
-	add("provider-storage-is-not-writable",
-	    [](const PointerSite &site, const Stated &s) -> Complaint {
-		    if (!site.input && s.is_writable()) {
-			    return "a writable pointer into provider storage needs write-through, "
-				   "which is not supported; state writable:false to copy it as a "
-				   "snapshot";
-		    }
-		    return std::nullopt;
-	    });
+	add("a-writable-input-cannot-outlive-the-call", [](const PointerSite &site, const Stated &s) -> Complaint {
+		if (site.input && s.is_writable() && s.lifetime != Lifetime::Call) {
+			return "a writable pointer cannot outlive the call: the provider's "
+			       "later "
+			       "writes would not reach the consumer (use writable:false or "
+			       "lifetime:call)";
+		}
+		return std::nullopt;
+	});
+	add("provider-storage-is-not-writable", [](const PointerSite &site, const Stated &s) -> Complaint {
+		if (!site.input && s.is_writable()) {
+			return "a writable pointer into provider storage needs write-through, "
+			       "which is not supported; state writable:false to copy it as a "
+			       "snapshot";
+		}
+		return std::nullopt;
+	});
 }
 
 const contracts::SchemaBuilder<PointerSite> &binding() {
@@ -239,24 +223,19 @@ const contracts::SchemaBuilder<PointerSite> &binding() {
 		    .flag("function.has_object", &PointerSite::has_object)
 		    .choice("param.form",
 			    [](const PointerSite &s) {
-				    return s.reference ? PointerForm::Reference
-						       : PointerForm::Pointer;
+				    return s.reference ? PointerForm::Reference : PointerForm::Pointer;
 			    })
 		    .choice("param.pointee", &PointerSite::pointee)
 		    .flag("param.const", &PointerSite::pointee_const)
-		    .choice("param.direction",
-			    [](const PointerSite &s) { return s.input ? Flow::In : Flow::Out; })
+		    .choice("param.direction", [](const PointerSite &s) { return s.input ? Flow::In : Flow::Out; })
 		    .flag("param.nested", &PointerSite::nested)
 		    .flag("param.top_level", &PointerSite::top_level_parameter)
 		    .flag("param.next_is_integer", &PointerSite::next_is_integer)
-		    .flag("evidence.body_visible",
-			  [](const PointerSite &s) { return s.evidence.body_visible; })
+		    .flag("evidence.body_visible", [](const PointerSite &s) { return s.evidence.body_visible; })
 		    .flag("evidence.stored_into_member",
 			  [](const PointerSite &s) { return s.evidence.stored_into_member; })
-		    .flag("evidence.escapes",
-			  [](const PointerSite &s) { return s.evidence.escapes; })
-		    .flag("evidence.only_read",
-			  [](const PointerSite &s) { return s.evidence.only_read; })
+		    .flag("evidence.escapes", [](const PointerSite &s) { return s.evidence.escapes; })
+		    .flag("evidence.only_read", [](const PointerSite &s) { return s.evidence.only_read; })
 		    .flag("attr.nonnull", [](const PointerSite &s) { return s.evidence.nonnull; })
 		    // No capture attribute is the unknown value, which a rule compares with 'none'.
 		    .choice("attr.capture",
@@ -264,70 +243,57 @@ const contracts::SchemaBuilder<PointerSite> &binding() {
 			     {"this", Value{std::string("this")}},
 			     {"global", Value{std::string("global")}}},
 			    [](const PointerSite &s) {
-				    return !s.evidence.captured ? Value{}
-					   : *s.evidence.captured == Lifetime::Object
-					       ? Value{std::string("this")}
-					       : Value{std::string("global")};
+				    return !s.evidence.captured			      ? Value{}
+					   : *s.evidence.captured == Lifetime::Object ? Value{std::string("this")}
+										      : Value{std::string("global")};
 			    })
 		    .text("declaration", &PointerSite::declaration);
 
-		out.fact(extent_fact,
-			 {.tags = {"one", "count", "param", "nul"},
-			  .parse = parse_extent,
-			  .asked = is_pointer,
-			  .required = [](const PointerSite &s,
-					 const FactSet &) { return is_pointer(s); },
-			  .missing =
-			      [](const PointerSite &) {
-				      return missing(
-					  "extent", "extent:one for a single value, extent:N, "
-						    "extent:param:NAME or extent:nul for a buffer");
-			      }});
-		out.fact(nullable_fact,
-			 {.depends_on = {extent_fact},
-			  .asked = is_pointer,
-			  .required =
-			      [](const PointerSite &s, const FactSet &resolved) {
-				      return is_pointer(s) && is_one(resolved);
-			      },
-			  .missing =
-			      [](const PointerSite &) {
-				      return missing("nullable", "nullable:true or nullable:false");
-			      }});
-		out.fact(writable_fact,
-			 {.asked = [](const PointerSite &s) { return !s.pointee_const; },
-			  .required = [](const PointerSite &s,
-					 const FactSet &) { return !s.pointee_const; },
-			  .missing =
-			      [](const PointerSite &) {
-				      return missing("writable", "writable:true or writable:false");
-			      }});
+		out.fact(extent_fact, {.tags = {"one", "count", "param", "nul"},
+				       .parse = parse_extent,
+				       .asked = is_pointer,
+				       .required = [](const PointerSite &s, const FactSet &) { return is_pointer(s); },
+				       .missing =
+					   [](const PointerSite &) {
+						   return missing("extent",
+								  "extent:one for a single value, extent:N, "
+								  "extent:param:NAME or extent:nul for a buffer");
+					   }});
+		out.fact(
+		    nullable_fact,
+		    {.depends_on = {extent_fact},
+		     .asked = is_pointer,
+		     .required = [](const PointerSite &s,
+				    const FactSet &resolved) { return is_pointer(s) && is_one(resolved); },
+		     .missing =
+			 [](const PointerSite &) { return missing("nullable", "nullable:true or nullable:false"); }});
+		out.fact(
+		    writable_fact,
+		    {.asked = [](const PointerSite &s) { return !s.pointee_const; },
+		     .required = [](const PointerSite &s, const FactSet &) { return !s.pointee_const; },
+		     .missing =
+			 [](const PointerSite &) { return missing("writable", "writable:true or writable:false"); }});
 		out.fact(lifetime_fact,
 			 {.expected = "call, object or program",
 			  .asked = [](const PointerSite &s) { return s.input; },
 			  .required = [](const PointerSite &s, const FactSet &) { return s.input; },
 			  .missing =
 			      [](const PointerSite &) {
-				      return missing(
-					  "lifetime",
-					  "lifetime:call, lifetime:object or lifetime:program");
+				      return missing("lifetime", "lifetime:call, lifetime:object or lifetime:program");
 			      }});
-		out.fact(
-		    alias_fact,
-		    {.expected = "unique or identity",
-		     .asked = [](const PointerSite &s) { return !s.pointee_const && s.nested; },
-		     .required =
-			 [](const PointerSite &s, const FactSet &resolved) {
-				 return s.nested && contracts::get(resolved, writable_fact) == true;
-			 },
-		     .missing =
-			 [](const PointerSite &) {
-				 return missing("alias",
-						"alias:unique if no two elements share a pointee, "
-						"alias:identity if they may");
-			 }});
-		out.fact(parent_fact,
-			 {.rules_may_set = false, .free_text = true, .parse = parse_parent});
+		out.fact(alias_fact, {.expected = "unique or identity",
+				      .asked = [](const PointerSite &s) { return !s.pointee_const && s.nested; },
+				      .required =
+					  [](const PointerSite &s, const FactSet &resolved) {
+						  return s.nested && contracts::get(resolved, writable_fact) == true;
+					  },
+				      .missing =
+					  [](const PointerSite &) {
+						  return missing("alias",
+								 "alias:unique if no two elements share a pointee, "
+								 "alias:identity if they may");
+					  }});
+		out.fact(parent_fact, {.rules_may_set = false, .free_text = true, .parse = parse_parent});
 
 		add_constraints(out);
 		return out;
@@ -390,13 +356,10 @@ FactSet to_fact_set(const PointerFacts &facts) {
 			contracts::put(out, extent_fact, std::string(extent_nul));
 			break;
 		case ExtentKind::Count:
-			contracts::put(out, extent_fact,
-				       std::string(extent_count) + ":" +
-					   std::to_string(facts.count));
+			contracts::put(out, extent_fact, std::string(extent_count) + ":" + std::to_string(facts.count));
 			break;
 		case ExtentKind::FromParam:
-			contracts::put(out, extent_fact,
-				       std::string(extent_param) + ":" + facts.extent_param);
+			contracts::put(out, extent_fact, std::string(extent_param) + ":" + facts.extent_param);
 			break;
 		}
 	}
@@ -485,23 +448,20 @@ contracts::Site pointer_engine_site(const PointerSite &site) {
 
 	const Evidence &e = site.evidence;
 	if (e.nonnull && site.path.empty()) {
-		contracts::put_evidence(out, nullable_fact, false,
-					"evidence: the nonnull attribute");
+		contracts::put_evidence(out, nullable_fact, false, "evidence: the nonnull attribute");
 	}
 
 	if (site.input) {
 		if (e.captured) {
-			contracts::put_evidence(
-			    out, lifetime_fact, *e.captured,
-			    std::string("evidence: lifetime_capture_by(") +
-				(*e.captured == Lifetime::Object ? "this" : "global") + ")");
+			contracts::put_evidence(out, lifetime_fact, *e.captured,
+						std::string("evidence: lifetime_capture_by(") +
+						    (*e.captured == Lifetime::Object ? "this" : "global") + ")");
 		} else {
-			const bool member_function = site.function == FunctionClass::Ctor ||
-						     site.function == FunctionClass::Method;
+			const bool member_function =
+			    site.function == FunctionClass::Ctor || site.function == FunctionClass::Method;
 			// A reference is only kept if something is bound to it or takes its
 			// address; copying it keeps nothing.
-			const bool kept =
-			    site.reference ? e.stored_by_address : e.stored_into_member;
+			const bool kept = site.reference ? e.stored_by_address : e.stored_into_member;
 			if (kept && member_function && site.has_object) {
 				contracts::put_evidence(out, lifetime_fact, Lifetime::Object,
 							"evidence: the body stores it in a member");
@@ -573,12 +533,11 @@ Indirection lower_pointer(const PointerSite &site, const contracts::Resolution &
 	return out;
 }
 
-std::expected<Indirection, std::string>
-assemble_pointer(const PointerSite &site, PointerFacts facts, const PointerFacts &inline_facts) {
+std::expected<Indirection, std::string> assemble_pointer(const PointerSite &site, PointerFacts facts,
+							 const PointerFacts &inline_facts) {
 	static contracts::Engine engine = *contracts::Engine::make(pointer_schema());
-	auto resolved =
-	    engine.resolve(pointer_engine_site(site), {{"annotation", to_fact_set(inline_facts)},
-						       {"config contract", to_fact_set(facts)}});
+	auto resolved = engine.resolve(pointer_engine_site(site), {{"annotation", to_fact_set(inline_facts)},
+								   {"config contract", to_fact_set(facts)}});
 	if (!resolved) {
 		return std::unexpected(resolved.error());
 	}

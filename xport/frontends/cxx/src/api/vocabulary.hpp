@@ -9,9 +9,8 @@ namespace xport::contracts {
 template <> struct Vocabulary<FunctionKind> {
 	static constexpr FunctionKind last = FunctionKind::Setter;
 	static constexpr Named<FunctionKind> names[] = {
-	    {FunctionKind::Free, "free"},     {FunctionKind::Ctor, "ctor"},
-	    {FunctionKind::Method, "method"}, {FunctionKind::Getter, "getter"},
-	    {FunctionKind::Setter, "setter"},
+	    {FunctionKind::Free, "free"},     {FunctionKind::Ctor, "ctor"},	{FunctionKind::Method, "method"},
+	    {FunctionKind::Getter, "getter"}, {FunctionKind::Setter, "setter"},
 	};
 };
 

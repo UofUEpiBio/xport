@@ -18,12 +18,9 @@ using contracts::Value;
 
 namespace {
 
-bool mentions(const std::string &text, const char *needle) {
-	return text.find(needle) != std::string::npos;
-}
+bool mentions(const std::string &text, const char *needle) { return text.find(needle) != std::string::npos; }
 
-std::vector<FactSet> fact_assignments(const contracts::Schema &schema,
-				      const std::vector<std::string> &extra = {}) {
+std::vector<FactSet> fact_assignments(const contracts::Schema &schema, const std::vector<std::string> &extra = {}) {
 	auto engine = contracts::Engine::make(schema);
 	std::vector<FactSet> out{{}};
 	for (const contracts::FactDef &def : schema.facts) {
@@ -86,16 +83,14 @@ void tally(const contracts::Schema &schema, const std::vector<S> &sites, MakeSit
 			}
 
 			for (const contracts::ConstraintDef &constraint : schema.constraints) {
-				const bool complaint =
-				    constraint.check(engine_site, facts, origins).has_value();
+				const bool complaint = constraint.check(engine_site, facts, origins).has_value();
 				(complaint ? out.fired : out.passed)[constraint.name]++;
 			}
 		}
 	}
 }
 
-void check_names_and_liveness(const char *client, const contracts::Schema &schema,
-			      const Tally &tally) {
+void check_names_and_liveness(const char *client, const contracts::Schema &schema, const Tally &tally) {
 	std::set<std::string> names;
 	for (const contracts::ConstraintDef &constraint : schema.constraints) {
 		check(!constraint.name.empty(), std::string(client) + ": a constraint has no name");
@@ -103,8 +98,7 @@ void check_names_and_liveness(const char *client, const contracts::Schema &schem
 		      std::string(client) + ": constraint name repeats: " + constraint.name);
 		const auto fired = tally.fired.find(constraint.name);
 		const auto passed = tally.passed.find(constraint.name);
-		check(fired != tally.fired.end(),
-		      std::string(client) + ": constraint never fires: " + constraint.name);
+		check(fired != tally.fired.end(), std::string(client) + ": constraint never fires: " + constraint.name);
 		check(passed != tally.passed.end(),
 		      std::string(client) + ": constraint never passes: " + constraint.name);
 	}
@@ -134,16 +128,10 @@ std::vector<DirectionSite> direction_sites() {
 								// output. A span is writable
 								// exactly when its elements are not
 								// const.
-								if ((kind ==
-									 DirectionKind::Callable &&
-								     writable) ||
-								    (kind == DirectionKind::
-										 Collection &&
-								     !writable) ||
-								    (kind == DirectionKind::Span &&
-								     !writable) ||
-								    (slot &&
-								     (!writable || buffer)) ||
+								if ((kind == DirectionKind::Callable && writable) ||
+								    (kind == DirectionKind::Collection && !writable) ||
+								    (kind == DirectionKind::Span && !writable) ||
+								    (slot && (!writable || buffer)) ||
 								    (first && !writable)) {
 									continue;
 								}
@@ -195,12 +183,11 @@ std::vector<OwnershipSite> ownership_sites() {
 						continue;
 					}
 
-					for (const Own native :
-					     {traits_of(form).own, Own::Borrowed}) {
+					for (const Own native : {traits_of(form).own, Own::Borrowed}) {
 						OwnershipSite s;
 						s.function = function;
-						s.has_receiver = function != FunctionKind::Free &&
-								 function != FunctionKind::Ctor;
+						s.has_receiver =
+						    function != FunctionKind::Free && function != FunctionKind::Ctor;
 						s.form = form;
 						s.handle = handle;
 						s.borrowed_vector = vector;
@@ -238,8 +225,7 @@ std::vector<PointerSite> pointer_constraint_sites() {
 					for (const bool top : {false, true}) {
 						for (const bool object : {false, true}) {
 							PointerSite s =
-							    pointer_site(FunctionClass::Method,
-									 PointeeClass::Scalar);
+							    pointer_site(FunctionClass::Method, PointeeClass::Scalar);
 							s.reference = reference;
 							s.pointee_const = constant;
 							s.input = input;
@@ -259,10 +245,8 @@ std::vector<PointerSite> pointer_constraint_sites() {
 
 std::vector<PointerSite> pointer_convention_sites() {
 	std::vector<PointerSite> out;
-	for (const FunctionClass function :
-	     {FunctionClass::Free, FunctionClass::Method, FunctionClass::Ctor}) {
-		for (const PointeeClass pointee :
-		     {PointeeClass::Scalar, PointeeClass::Collection}) {
+	for (const FunctionClass function : {FunctionClass::Free, FunctionClass::Method, FunctionClass::Ctor}) {
+		for (const PointeeClass pointee : {PointeeClass::Scalar, PointeeClass::Collection}) {
 			for (int bits = 0; bits < 1 << 9; bits++) {
 				PointerSite s = pointer_site(function, pointee);
 				s.reference = bits & 1;
@@ -292,9 +276,8 @@ void check_agreement(const char *client, const std::vector<S> &sites, Resolve re
 	for (const S &site : sites) {
 		const auto resolved = resolve(site);
 		if (resolved || mentions(resolved.error(), "missing") ||
-		    std::ranges::any_of(known, [&](const char *phrase) {
-			    return mentions(resolved.error(), phrase);
-		    })) {
+		    std::ranges::any_of(known,
+					[&](const char *phrase) { return mentions(resolved.error(), phrase); })) {
 			continue;
 		}
 
@@ -303,8 +286,7 @@ void check_agreement(const char *client, const std::vector<S> &sites, Resolve re
 		}
 	}
 
-	check(contradictions == 0, std::string(client) +
-				       ": the conventions contradict a constraint at " +
+	check(contradictions == 0, std::string(client) + ": the conventions contradict a constraint at " +
 				       std::to_string(contradictions) + " sites, e.g. " + first);
 }
 
@@ -325,17 +307,14 @@ void contract_property_checks() {
 
 	{
 		Tally t;
-		tally(consume_schema(), consume_sites_all, consume_engine_site,
-		      fact_assignments(consume_schema()), t);
+		tally(consume_schema(), consume_sites_all, consume_engine_site, fact_assignments(consume_schema()), t);
 		check_names_and_liveness("consume", consume_schema(), t);
 	}
 
 	{
 		Tally t;
 		tally(ownership_schema(), ownership_sites_all, ownership_engine_site,
-		      fact_assignments(ownership_schema(),
-				       {"parent:param:a", "parent:param:b", "parent:param:zz"}),
-		      t);
+		      fact_assignments(ownership_schema(), {"parent:param:a", "parent:param:b", "parent:param:zz"}), t);
 		check_names_and_liveness("ownership", ownership_schema(), t);
 	}
 
@@ -362,8 +341,7 @@ void contract_property_checks() {
 	check_agreement("direction", direction_sites_all,
 			[&](const DirectionSite &s) { return direction->resolve(s, {}); },
 			{"direction:out needs a single non-const reference"});
-	check_agreement("consume", consume_sites_all,
-			[&](const ConsumeSite &s) { return consume->resolve(s, {}); });
+	check_agreement("consume", consume_sites_all, [&](const ConsumeSite &s) { return consume->resolve(s, {}); });
 	check_agreement("ownership", ownership_sites_all,
 			[&](const OwnershipSite &s) { return ownership->resolve(s, {}); });
 	// Known: `nonconst-pointee-writable` also applies to pointers in provider storage, which

@@ -90,8 +90,8 @@ std::string flatten(const std::vector<std::string> &scope) {
 } // namespace
 
 std::string canonical_signature(const Extraction &model, const Function &f) {
-	std::string out = std::string(kind_prefix(f.kind)) + f.qualified_name() +
-			  (f.const_method ? " const" : "") + "(";
+	std::string out =
+	    std::string(kind_prefix(f.kind)) + f.qualified_name() + (f.const_method ? " const" : "") + "(";
 	for (size_t i = 0; i < f.params.size(); i++) {
 		out += (i > 0 ? "," : "") + spelling(model, f.params[i].use);
 	}
@@ -99,8 +99,7 @@ std::string canonical_signature(const Extraction &model, const Function &f) {
 	return out + ")->" + spelling(model, f.ret);
 }
 
-std::string shim_symbol(const std::string &library, const Extraction &model, const Function &f,
-			bool disambiguate) {
+std::string shim_symbol(const std::string &library, const Extraction &model, const Function &f, bool disambiguate) {
 	uint32_t hash = 2166136261u; // FNV-1a
 	std::string signature = canonical_signature(model, f);
 	if (disambiguate) {

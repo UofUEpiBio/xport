@@ -24,10 +24,7 @@ struct PointerFacts {
 	std::optional<Aliasing> aliasing;
 	std::optional<size_t> callback_parent; // argument that owns a raw callback result
 
-	bool empty() const {
-		return !extent && !nullable && !writable && !lifetime && !aliasing &&
-		       !callback_parent;
-	}
+	bool empty() const { return !extent && !nullable && !writable && !lifetime && !aliasing && !callback_parent; }
 
 	void overlay(const PointerFacts &stronger);
 };
@@ -46,17 +43,15 @@ namespace contracts {
 template <> struct Vocabulary<FunctionClass> {
 	static constexpr FunctionClass last = FunctionClass::Getter;
 	static constexpr Named<FunctionClass> names[] = {
-	    {FunctionClass::Free, "free"},     {FunctionClass::Static, "static"},
-	    {FunctionClass::Ctor, "ctor"},     {FunctionClass::Method, "method"},
-	    {FunctionClass::Getter, "getter"},
+	    {FunctionClass::Free, "free"},     {FunctionClass::Static, "static"}, {FunctionClass::Ctor, "ctor"},
+	    {FunctionClass::Method, "method"}, {FunctionClass::Getter, "getter"},
 	};
 };
 template <> struct Vocabulary<PointeeClass> {
 	static constexpr PointeeClass last = PointeeClass::Class;
 	static constexpr Named<PointeeClass> names[] = {
-	    {PointeeClass::Scalar, "scalar"}, {PointeeClass::String, "string"},
-	    {PointeeClass::Enum, "enum"},     {PointeeClass::Collection, "collection"},
-	    {PointeeClass::Class, "class"},
+	    {PointeeClass::Scalar, "scalar"},	      {PointeeClass::String, "string"}, {PointeeClass::Enum, "enum"},
+	    {PointeeClass::Collection, "collection"}, {PointeeClass::Class, "class"},
 	};
 };
 template <> struct Vocabulary<PointerForm> {
@@ -72,11 +67,11 @@ template <> struct Vocabulary<Flow> {
 
 struct Evidence {
 	bool body_visible = false;
-	bool stored_into_member = false; // a member takes it
-	bool stored_by_address = false;	 // a member refers or points to it
-	bool escapes = false;		 // where it goes is unknown
-	bool only_read = false; // every use is a dereference, subscript, comparison or null test
-	bool nonnull = false;	// _Nonnull, or the nonnull attribute
+	bool stored_into_member = false;  // a member takes it
+	bool stored_by_address = false;	  // a member refers or points to it
+	bool escapes = false;		  // where it goes is unknown
+	bool only_read = false;		  // every use is a dereference, subscript, comparison or null test
+	bool nonnull = false;		  // _Nonnull, or the nonnull attribute
 	std::optional<Lifetime> captured; // capture_by: this or global
 };
 
@@ -103,8 +98,7 @@ contracts::Site pointer_engine_site(const PointerSite &site);
 
 Indirection lower_pointer(const PointerSite &site, const contracts::Resolution &resolution);
 
-std::expected<Indirection, std::string> assemble_pointer(const PointerSite &site,
-							 PointerFacts configured,
+std::expected<Indirection, std::string> assemble_pointer(const PointerSite &site, PointerFacts configured,
 							 const PointerFacts &inline_facts);
 
 } // namespace xport

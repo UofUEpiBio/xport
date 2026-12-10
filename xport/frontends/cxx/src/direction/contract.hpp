@@ -53,9 +53,9 @@ std::expected<contracts::FactSet, std::string> parse_direction_facts(std::string
 
 class DirectionResolver {
 public:
-	static std::expected<DirectionResolver, std::string>
-	make(const std::vector<std::string> &facts, const std::vector<std::string> &rules,
-	     RuleProfile profile = RuleProfile::Modern);
+	static std::expected<DirectionResolver, std::string> make(const std::vector<std::string> &facts,
+								  const std::vector<std::string> &rules,
+								  RuleProfile profile = RuleProfile::Modern);
 	DirectionResolver(DirectionResolver &&) noexcept;
 	DirectionResolver &operator=(DirectionResolver &&) noexcept;
 	~DirectionResolver();
@@ -64,8 +64,7 @@ public:
 		Dir direction = Dir::In;
 		std::string stated_by; // "config fact" or "rule NAME" when a source chose it
 	};
-	std::expected<Decision, std::string> resolve(const DirectionSite &site,
-						     const contracts::FactSet &stated);
+	std::expected<Decision, std::string> resolve(const DirectionSite &site, const contracts::FactSet &stated);
 	std::vector<std::string> unused() const;
 
 private:

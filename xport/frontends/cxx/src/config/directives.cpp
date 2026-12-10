@@ -19,21 +19,19 @@ namespace xport {
 
 namespace {
 
-constexpr std::array names{
-    "ignore", "rename",		"ownership", "dir", "nullable", "mutability", "parent", "layout",
-    "error",  "representation", "min",	     "max", "one_of",	"non_empty",  "length", "finite"};
+constexpr std::array names{"ignore", "rename", "ownership",	 "dir", "nullable", "mutability", "parent",
+			   "layout", "error",  "representation", "min", "max",	    "one_of",	  "non_empty",
+			   "length", "finite"};
 
 std::string_view trim(std::string_view s) {
 	const auto first = s.find_first_not_of(" \t\r\n");
-	return first == s.npos ? std::string_view()
-			       : s.substr(first, s.find_last_not_of(" \t\r\n") - first + 1);
+	return first == s.npos ? std::string_view() : s.substr(first, s.find_last_not_of(" \t\r\n") - first + 1);
 }
 
 bool identifier(std::string_view s) {
 	auto letter = [](unsigned char c) { return std::isalpha(c) || c == '_'; };
-	return !s.empty() && letter(s.front()) && std::ranges::all_of(s, [&](unsigned char c) {
-		return letter(c) || std::isdigit(c);
-	});
+	return !s.empty() && letter(s.front()) &&
+	       std::ranges::all_of(s, [&](unsigned char c) { return letter(c) || std::isdigit(c); });
 }
 
 // A wildcard can consume namespace separators. Keep only the most recent star
@@ -83,15 +81,13 @@ std::optional<double> real(const std::string &text) {
 
 	char *end = nullptr;
 	const double result = std::strtod(text.c_str(), &end);
-	return end == text.c_str() + text.size() && std::isfinite(result) ? std::optional(result)
-									  : std::nullopt;
+	return end == text.c_str() + text.size() && std::isfinite(result) ? std::optional(result) : std::nullopt;
 }
 
 std::vector<std::string> length_bounds(std::string_view text) {
 	const auto separator = text.find("..");
 	auto low = integer<uint64_t>(trim(text.substr(0, separator)));
-	auto high =
-	    separator == text.npos ? low : integer<uint64_t>(trim(text.substr(separator + 2)));
+	auto high = separator == text.npos ? low : integer<uint64_t>(trim(text.substr(separator + 2)));
 	if (!low || !high || *low > *high) {
 		return {};
 	}
@@ -132,8 +128,7 @@ std::expected<std::vector<std::string>, std::string> one_of_items(std::string_vi
 		}
 	}
 
-	return std::unexpected(
-	    "one_of expects comma-separated values, with optional double quotes");
+	return std::unexpected("one_of expects comma-separated values, with optional double quotes");
 }
 
 } // namespace
@@ -145,11 +140,9 @@ std::expected<void, std::string> validate_directive(const Directive &d) {
 		return std::ranges::contains(values, d.value);
 	};
 	const bool declaration = d.key == DirectiveKey::Ignore || d.key == DirectiveKey::Rename ||
-				 d.key == DirectiveKey::Error ||
-				 d.key == DirectiveKey::Representation;
+				 d.key == DirectiveKey::Error || d.key == DirectiveKey::Representation;
 	if (!d.target.empty() && (declaration || !identifier(d.target))) {
-		return std::unexpected("invalid target for xport directive " +
-				       std::string(directive_name(d.key)));
+		return std::unexpected("invalid target for xport directive " + std::string(directive_name(d.key)));
 	}
 
 	bool valid = false;
@@ -210,8 +203,7 @@ std::expected<Directive, std::string> parse_directive(std::string_view text) {
 	const auto dot = path.find('.');
 	const auto name = path.substr(0, dot);
 	const auto key = std::ranges::find(names, name);
-	if (key == names.end() || equals == text.npos ||
-	    (dot != path.npos && dot + 1 == path.size())) {
+	if (key == names.end() || equals == text.npos || (dot != path.npos && dot + 1 == path.size())) {
 		return std::unexpected("invalid xport directive '" + std::string(text) + "'");
 	}
 
@@ -235,10 +227,9 @@ std::expected<Directive, std::string> parse_directive(std::string_view text) {
 	return result;
 }
 
-std::expected<Directives, std::string>
-resolve_directives(std::string_view name, const std::vector<Directive> &inlines,
-		   const std::vector<DirectiveRule> &rules,
-		   std::string_view inferred_direction_target) {
+std::expected<Directives, std::string> resolve_directives(std::string_view name, const std::vector<Directive> &inlines,
+							  const std::vector<DirectiveRule> &rules,
+							  std::string_view inferred_direction_target) {
 	using Rank = std::tuple<bool, size_t, bool>;
 	struct Candidate {
 		Rank rank;
@@ -246,8 +237,7 @@ resolve_directives(std::string_view name, const std::vector<Directive> &inlines,
 		std::string conflict;
 	};
 	std::map<DirectiveSite, Candidate> candidates;
-	auto add = [&](const Directive &d, Rank rank, RepresentationSource by,
-		       const std::string &source) {
+	auto add = [&](const Directive &d, Rank rank, RepresentationSource by, const std::string &source) {
 		std::string target = d.target;
 		if (d.key == DirectiveKey::Dir && target.empty()) {
 			target = inferred_direction_target;
@@ -265,12 +255,10 @@ resolve_directives(std::string_view name, const std::vector<Directive> &inlines,
 		if (!inserted && rank > current.rank) {
 			current = {rank, std::move(effective), ""};
 		} else if (!inserted && rank == current.rank &&
-			   (d.value != current.directive.value ||
-			    effective.items != current.directive.items)) {
-			current.conflict =
-			    "conflicting xport " + std::string(directive_name(d.key)) +
-			    (d.target.empty() ? "" : "." + d.target) + " directives (" +
-			    current.directive.source + " and " + source + ")";
+			   (d.value != current.directive.value || effective.items != current.directive.items)) {
+			current.conflict = "conflicting xport " + std::string(directive_name(d.key)) +
+					   (d.target.empty() ? "" : "." + d.target) + " directives (" +
+					   current.directive.source + " and " + source + ")";
 		}
 	};
 	for (const auto &d : inlines) {
@@ -282,11 +270,11 @@ resolve_directives(std::string_view name, const std::vector<Directive> &inlines,
 			continue;
 		}
 
-		const auto literal = static_cast<size_t>(std::ranges::count_if(
-		    rule.select, [](char c) { return c != '*' && c != '?'; }));
+		const auto literal = static_cast<size_t>(
+		    std::ranges::count_if(rule.select, [](char c) { return c != '*' && c != '?'; }));
 		for (const auto &d : rule.directives) {
-			add(d, {literal == rule.select.size(), literal, true},
-			    RepresentationSource::Config, rule.source);
+			add(d, {literal == rule.select.size(), literal, true}, RepresentationSource::Config,
+			    rule.source);
 		}
 	}
 
@@ -304,15 +292,13 @@ resolve_directives(std::string_view name, const std::vector<Directive> &inlines,
 
 namespace {
 
-void record_fact(RepresentationSource &by, std::string &why, const DirectiveSite &site,
-		 const EffectiveDirective &d) {
+void record_fact(RepresentationSource &by, std::string &why, const DirectiveSite &site, const EffectiveDirective &d) {
 	by = std::max(by, d.by);
 	if (!why.empty()) {
 		why += "; ";
 	}
 
-	why += std::string(directive_name(site.first)) +
-	       (site.second.empty() ? "" : "." + site.second) + "=";
+	why += std::string(directive_name(site.first)) + (site.second.empty() ? "" : "." + site.second) + "=";
 	if (site.first == DirectiveKey::OneOf) {
 		std::ostringstream values;
 		for (size_t i = 0; i < d.items.size(); ++i) {
@@ -390,19 +376,16 @@ std::string decimal(const Number &value) {
 	return std::to_string(std::get<int64_t>(value));
 }
 
-std::expected<void, std::string> add_constraint(Extraction &model, TypeUse &use,
-						const DirectiveSite &site,
+std::expected<void, std::string> add_constraint(Extraction &model, TypeUse &use, const DirectiveSite &site,
 						const EffectiveDirective &directive) {
 	const Type &type = model.types[static_cast<size_t>(use.type)];
 	const bool numeric = type.kind == Kind::Scalar && type.dtype != Dtype::Bool;
-	const bool sized =
-	    type.kind == Kind::String || type.kind == Kind::Array || type.kind == Kind::Accessor;
+	const bool sized = type.kind == Kind::String || type.kind == Kind::Array || type.kind == Kind::Accessor;
 	Constraint c{ConstraintKind::Min, {}, directive.by, ""};
 	switch (site.first) {
 	case DirectiveKey::Min:
 	case DirectiveKey::Max:
-		c.kind =
-		    site.first == DirectiveKey::Min ? ConstraintKind::Min : ConstraintKind::Max;
+		c.kind = site.first == DirectiveKey::Min ? ConstraintKind::Min : ConstraintKind::Max;
 		if (!numeric) {
 			return std::unexpected("numeric bounds require a numeric scalar");
 		}
@@ -410,16 +393,13 @@ std::expected<void, std::string> add_constraint(Extraction &model, TypeUse &use,
 		if (auto bound = number(type.dtype, directive.value)) {
 			c.values = {decimal(*bound)};
 		} else {
-			return std::unexpected(
-			    "bound is outside the numeric kind or is not an exact integer");
+			return std::unexpected("bound is outside the numeric kind or is not an exact integer");
 		}
 
 		if (c.kind == ConstraintKind::Max) {
-			auto min = std::ranges::find(use.constraints, ConstraintKind::Min,
-						     &Constraint::kind);
+			auto min = std::ranges::find(use.constraints, ConstraintKind::Min, &Constraint::kind);
 			if (min != use.constraints.end() &&
-			    *number(type.dtype, min->values.front()) >
-				*number(type.dtype, c.values.front())) {
+			    *number(type.dtype, min->values.front()) > *number(type.dtype, c.values.front())) {
 				return std::unexpected("min exceeds max");
 			}
 		}
@@ -438,11 +418,9 @@ std::expected<void, std::string> add_constraint(Extraction &model, TypeUse &use,
 				// A float parameter is rounded to native precision before the
 				// check.
 				if (type.dtype == Dtype::F32) {
-					const float f =
-					    static_cast<float>(std::get<double>(*value));
+					const float f = static_cast<float>(std::get<double>(*value));
 					if (!std::isfinite(f)) {
-						return std::unexpected("allowed value '" + item +
-								       "' overflows f32");
+						return std::unexpected("allowed value '" + item + "' overflows f32");
 					}
 
 					*value = static_cast<double>(f);
@@ -450,13 +428,10 @@ std::expected<void, std::string> add_constraint(Extraction &model, TypeUse &use,
 
 				c.values.push_back(decimal(*value));
 			} else if (type.kind == Kind::Enum) {
-				const auto &members =
-				    model.enums[static_cast<size_t>(type.decl)].enumerators;
-				auto member = std::ranges::find(
-				    members, item, &std::pair<std::string, int64_t>::first);
+				const auto &members = model.enums[static_cast<size_t>(type.decl)].enumerators;
+				auto member = std::ranges::find(members, item, &std::pair<std::string, int64_t>::first);
 				if (member == members.end()) {
-					return std::unexpected("unknown enum member '" + item +
-							       "'");
+					return std::unexpected("unknown enum member '" + item + "'");
 				}
 
 				c.values.push_back(std::to_string(member->second));
@@ -474,12 +449,10 @@ std::expected<void, std::string> add_constraint(Extraction &model, TypeUse &use,
 			return std::unexpected("length constraints require a string or collection");
 		}
 
-		c.kind = site.first == DirectiveKey::Length ? ConstraintKind::Length
-							    : ConstraintKind::NonEmpty;
+		c.kind = site.first == DirectiveKey::Length ? ConstraintKind::Length : ConstraintKind::NonEmpty;
 		if (c.kind == ConstraintKind::Length) {
 			c.values = length_bounds(directive.value);
-			auto nonempty = std::ranges::find(use.constraints, ConstraintKind::NonEmpty,
-							  &Constraint::kind);
+			auto nonempty = std::ranges::find(use.constraints, ConstraintKind::NonEmpty, &Constraint::kind);
 			if (c.values.back() == "0" && nonempty != use.constraints.end()) {
 				return std::unexpected("length conflicts with non_empty");
 			}
@@ -489,8 +462,7 @@ std::expected<void, std::string> add_constraint(Extraction &model, TypeUse &use,
 
 		break;
 	case DirectiveKey::Finite:
-		if (type.kind != Kind::Scalar ||
-		    (type.dtype != Dtype::F32 && type.dtype != Dtype::F64)) {
+		if (type.kind != Kind::Scalar || (type.dtype != Dtype::F32 && type.dtype != Dtype::F64)) {
 			return std::unexpected("finite requires a floating-point scalar");
 		}
 
@@ -511,10 +483,8 @@ std::expected<void, std::string> add_constraint(Extraction &model, TypeUse &use,
 
 } // namespace
 
-std::expected<void, std::string> apply_directives(Extraction &model, Function &f,
-						  const Directives &directives,
-						  InferContracts &contracts,
-						  ExceptionResolver &exception) {
+std::expected<void, std::string> apply_directives(Extraction &model, Function &f, const Directives &directives,
+						  InferContracts &contracts, ExceptionResolver &exception) {
 	std::vector<Warning> warnings;
 	// What a directive states about the result and the parameters is resolved together with the
 	// conventions, rules and configured facts of each contract.
@@ -529,16 +499,14 @@ std::expected<void, std::string> apply_directives(Extraction &model, Function &f
 				contracts::put(stated.result, ownership_facts::ownership,
 					       contracts::enum_of<Own>(value).value());
 			} else if (parameter) {
-				stated.consumes[target].ownership =
-				    contracts::enum_of<Own>(value).value();
+				stated.consumes[target].ownership = contracts::enum_of<Own>(value).value();
 			}
 
 			break;
 		case DirectiveKey::Parent:
 			if (target.empty()) {
 				contracts::put(stated.result, ownership_facts::parent,
-					       value == "self" || value == "static" ||
-						       value == "unknown"
+					       value == "self" || value == "static" || value == "unknown"
 						   ? value
 						   : "param:" + value);
 			}
@@ -558,8 +526,7 @@ std::expected<void, std::string> apply_directives(Extraction &model, Function &f
 			break;
 		case DirectiveKey::Dir:
 			if (parameter) {
-				contracts::put(stated.directions[target],
-					       direction_facts::direction,
+				contracts::put(stated.directions[target], direction_facts::direction,
 					       contracts::enum_of<Dir>(value).value());
 			}
 
@@ -580,8 +547,7 @@ std::expected<void, std::string> apply_directives(Extraction &model, Function &f
 	contracts::FactSet reporting;
 	if (const auto at = directives.find({DirectiveKey::Error, ""}); at != directives.end()) {
 		contracts::put(reporting, exception_facts::reporting,
-			       at->second.value == "status" ? Reporting::Status
-							    : Reporting::Exceptions);
+			       at->second.value == "status" ? Reporting::Status : Reporting::Exceptions);
 	}
 
 	auto status = exception.status_only(failing, reporting);
@@ -596,17 +562,16 @@ std::expected<void, std::string> apply_directives(Extraction &model, Function &f
 
 	if (!status->stated_by.empty()) {
 		f.directive_source = std::max(f.directive_source, RepresentationSource::Config);
-		f.directive_reason += (f.directive_reason.empty() ? "" : "; ") +
-				      std::string("reporting from ") + status->stated_by;
+		f.directive_reason +=
+		    (f.directive_reason.empty() ? "" : "; ") + std::string("reporting from ") + status->stated_by;
 	}
 
 	for (const auto &[site, directive] : directives) {
 		const auto &[key, target] = site;
 		const auto &value = directive.value;
 		auto invalid = [&](std::string reason) {
-			return std::unexpected(std::string(directive_name(key)) +
-					       (target.empty() ? "" : "." + target) + "=" + value +
-					       ": " + reason);
+			return std::unexpected(std::string(directive_name(key)) + (target.empty() ? "" : "." + target) +
+					       "=" + value + ": " + reason);
 		};
 		switch (key) {
 		case DirectiveKey::Ignore:
@@ -660,14 +625,13 @@ std::expected<void, std::string> apply_directives(Extraction &model, Function &f
 
 			const Own own = contracts::enum_of<Own>(value).value();
 			if (own != use.access.own &&
-			    !(handle && param == nullptr && value == "owned" &&
-			      use.form == Form::Pointer)) {
+			    !(handle && param == nullptr && value == "owned" && use.form == Form::Pointer)) {
 				return invalid("ownership contradicts the native type");
 			}
 
 			if (own != use.access.own) {
-				use.access = {Own::Owned, ParentKind::Unknown, 0,
-					      use.access.writable, use.access.nullable};
+				use.access = {Own::Owned, ParentKind::Unknown, 0, use.access.writable,
+					      use.access.nullable};
 			}
 
 			break;
@@ -698,10 +662,9 @@ std::expected<void, std::string> apply_directives(Extraction &model, Function &f
 			}
 
 			if (nullable != use.access.nullable &&
-			    !(handle && (pointer_form(use.form) || use.form == Form::UniquePtr ||
-					 use.form == Form::SharedPtr))) {
-				return invalid(
-				    "nullability contradicts the native type or pointer contract");
+			    !(handle &&
+			      (pointer_form(use.form) || use.form == Form::UniquePtr || use.form == Form::SharedPtr))) {
+				return invalid("nullability contradicts the native type or pointer contract");
 			}
 
 			use.access.nullable = nullable;
@@ -713,10 +676,8 @@ std::expected<void, std::string> apply_directives(Extraction &model, Function &f
 			}
 
 			const bool writable = value == "writable";
-			if (writable != use.access.writable &&
-			    !(handle && param == nullptr && !writable)) {
-				return invalid(
-				    "mutability contradicts the native type or pointer contract");
+			if (writable != use.access.writable && !(handle && param == nullptr && !writable)) {
+				return invalid("mutability contradicts the native type or pointer contract");
 			}
 
 			if (!writable && use.access.own != Own::Borrowed && use.access.writable) {
@@ -740,8 +701,7 @@ std::expected<void, std::string> apply_directives(Extraction &model, Function &f
 		case DirectiveKey::NonEmpty:
 		case DirectiveKey::Length:
 		case DirectiveKey::Finite:
-			if (auto constraint = add_constraint(model, use, site, directive);
-			    !constraint) {
+			if (auto constraint = add_constraint(model, use, site, directive); !constraint) {
 				return invalid(constraint.error());
 			}
 
@@ -755,8 +715,7 @@ std::expected<void, std::string> apply_directives(Extraction &model, Function &f
 			    (param != nullptr || type.kind != Kind::Array ||
 			     model.types[static_cast<size_t>(type.args[0])].kind != Kind::Scalar ||
 			     model.types[static_cast<size_t>(type.args[0])].dtype != Dtype::F64 ||
-			     std::ranges::any_of(
-				 f.params, [](const Parameter &p) { return p.dir != Dir::In; }))) {
+			     std::ranges::any_of(f.params, [](const Parameter &p) { return p.dir != Dir::In; }))) {
 				return invalid("a view requires a single double-array result");
 			}
 
@@ -778,8 +737,7 @@ std::expected<void, std::string> apply_directives(Extraction &model, Function &f
 		if (!directives.empty() && type.kind == Kind::Pointer &&
 		    type.indirection.extent == ExtentKind::FromParam &&
 		    f.params[static_cast<size_t>(type.indirection.param)].dir != Dir::In) {
-			return std::unexpected("the extent of '" + p.name +
-					       "' needs an integer input parameter");
+			return std::unexpected("the extent of '" + p.name + "' needs an integer input parameter");
 		}
 	}
 

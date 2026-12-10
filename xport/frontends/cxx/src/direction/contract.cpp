@@ -10,8 +10,7 @@ using contracts::FactSet;
 using direction_facts::direction;
 
 bool settled_by_type(const DirectionSite &site) {
-	return !(site.writable &&
-		 (site.kind == DirectionKind::Value || site.kind == DirectionKind::Pointer));
+	return !(site.writable && (site.kind == DirectionKind::Value || site.kind == DirectionKind::Pointer));
 }
 
 const contracts::SchemaBuilder<DirectionSite> &binding() {
@@ -29,55 +28,49 @@ const contracts::SchemaBuilder<DirectionSite> &binding() {
 		// rest.
 		out.fact(direction,
 			 {.asked = [](const DirectionSite &s) { return !settled_by_type(s); },
-			  .required = [](const DirectionSite &s,
-					 const FactSet &) { return !settled_by_type(s); },
+			  .required = [](const DirectionSite &s, const FactSet &) { return !settled_by_type(s); },
 			  .missing =
 			      [](const DirectionSite &) {
-				      return std::string(
-					  "missing direction fact (direction:in, direction:out or "
-					  "direction:inout); add an entry to "
-					  "frontend.cxx.direction_facts "
-					  "or a direction rule, or set frontend.cxx.profile = "
-					  "\"modern\"");
+				      return std::string("missing direction fact (direction:in, direction:out or "
+							 "direction:inout); add an entry to "
+							 "frontend.cxx.direction_facts "
+							 "or a direction rule, or set frontend.cxx.profile = "
+							 "\"modern\"");
 			      }});
 
-		out.constraint(
-		    "direction-needs-a-writable-parameter",
-		    [](const DirectionSite &site, const FactSet &facts,
-		       const contracts::Origins &) -> std::optional<std::string> {
-			    const auto stated = contracts::get(facts, direction);
-			    if (stated && *stated != Dir::In && !site.writable) {
-				    return "direction:" +
-					   std::string(contracts::label_of(*stated)) +
-					   " needs a parameter the callee can write, but "
-					   "this one is read-only";
-			    }
-			    return std::nullopt;
-		    });
-		out.constraint(
-		    "out-needs-an-output-slot",
-		    [](const DirectionSite &site, const FactSet &facts,
-		       const contracts::Origins &) -> std::optional<std::string> {
-			    if (contracts::get(facts, direction) == Dir::Out && !site.output_slot) {
-				    return "direction:out needs a single non-const reference "
-					   "or pointer that the call can fill; this "
-					   "parameter is also read by the callee";
-			    }
-			    return std::nullopt;
-		    });
-		out.constraint(
-		    "in-cannot-hide-a-collections-updates",
-		    [](const DirectionSite &site, const FactSet &facts,
-		       const contracts::Origins &) -> std::optional<std::string> {
-			    if (contracts::get(facts, direction) == Dir::In &&
-				(site.kind == DirectionKind::Collection ||
-				 (site.kind == DirectionKind::Span && !site.const_elements))) {
-				    return "direction:in is not possible here: the callee's "
-					   "changes to this collection come back as updated "
-					   "values";
-			    }
-			    return std::nullopt;
-		    });
+		out.constraint("direction-needs-a-writable-parameter",
+			       [](const DirectionSite &site, const FactSet &facts,
+				  const contracts::Origins &) -> std::optional<std::string> {
+				       const auto stated = contracts::get(facts, direction);
+				       if (stated && *stated != Dir::In && !site.writable) {
+					       return "direction:" + std::string(contracts::label_of(*stated)) +
+						      " needs a parameter the callee can write, but "
+						      "this one is read-only";
+				       }
+				       return std::nullopt;
+			       });
+		out.constraint("out-needs-an-output-slot",
+			       [](const DirectionSite &site, const FactSet &facts,
+				  const contracts::Origins &) -> std::optional<std::string> {
+				       if (contracts::get(facts, direction) == Dir::Out && !site.output_slot) {
+					       return "direction:out needs a single non-const reference "
+						      "or pointer that the call can fill; this "
+						      "parameter is also read by the callee";
+				       }
+				       return std::nullopt;
+			       });
+		out.constraint("in-cannot-hide-a-collections-updates",
+			       [](const DirectionSite &site, const FactSet &facts,
+				  const contracts::Origins &) -> std::optional<std::string> {
+				       if (contracts::get(facts, direction) == Dir::In &&
+					   (site.kind == DirectionKind::Collection ||
+					    (site.kind == DirectionKind::Span && !site.const_elements))) {
+					       return "direction:in is not possible here: the callee's "
+						      "changes to this collection come back as updated "
+						      "values";
+				       }
+				       return std::nullopt;
+			       });
 		return out;
 	}();
 	return builder;
@@ -123,12 +116,11 @@ DirectionResolver::DirectionResolver(DirectionResolver &&) noexcept = default;
 DirectionResolver &DirectionResolver::operator=(DirectionResolver &&) noexcept = default;
 DirectionResolver::~DirectionResolver() = default;
 
-std::expected<DirectionResolver, std::string>
-DirectionResolver::make(const std::vector<std::string> &facts,
-			const std::vector<std::string> &rules, RuleProfile profile) {
-	auto client = contracts::Client::make(
-	    direction_schema(), {facts, rules, "frontend.cxx.direction_rules", profile},
-	    conventions());
+std::expected<DirectionResolver, std::string> DirectionResolver::make(const std::vector<std::string> &facts,
+								      const std::vector<std::string> &rules,
+								      RuleProfile profile) {
+	auto client = contracts::Client::make(direction_schema(),
+					      {facts, rules, "frontend.cxx.direction_rules", profile}, conventions());
 	if (!client) {
 		return std::unexpected(client.error());
 	}
@@ -136,10 +128,9 @@ DirectionResolver::make(const std::vector<std::string> &facts,
 	return DirectionResolver(std::move(*client));
 }
 
-std::expected<DirectionResolver::Decision, std::string>
-DirectionResolver::resolve(const DirectionSite &site, const contracts::FactSet &stated) {
-	auto resolved = client_.resolve(direction_engine_site(site), stated,
-					{site.declaration, site.parameter, ""});
+std::expected<DirectionResolver::Decision, std::string> DirectionResolver::resolve(const DirectionSite &site,
+										   const contracts::FactSet &stated) {
+	auto resolved = client_.resolve(direction_engine_site(site), stated, {site.declaration, site.parameter, ""});
 	if (!resolved) {
 		return std::unexpected(resolved.error());
 	}

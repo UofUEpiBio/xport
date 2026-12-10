@@ -50,7 +50,7 @@ struct FactDef {
 	std::string name;
 	ValueType type = ValueType::Choice;
 	std::vector<std::string> tags; // Choice: the accepted tags
-	std::string expected; // what to say when a value is refused: "call, object or program"
+	std::string expected;	       // what to say when a value is refused: "call, object or program"
 	std::vector<std::string> depends_on;
 	bool rules_may_set = true; // false: only an explicit source states it
 	std::function<std::expected<Value, std::string>(std::string_view)> parse;
@@ -64,8 +64,7 @@ using Origins = std::unordered_map<std::string, Origin>;
 
 struct ConstraintDef {
 	std::string name;
-	std::function<std::optional<std::string>(const Site &, const FactSet &, const Origins &)>
-	    check;
+	std::function<std::optional<std::string>(const Site &, const FactSet &, const Origins &)> check;
 };
 
 struct Schema {
@@ -121,17 +120,15 @@ public:
 	Engine &operator=(Engine &&) noexcept;
 	~Engine();
 
-	std::expected<void, std::string> add_rules(Tier tier,
-						   const std::vector<std::string> &rules);
+	std::expected<void, std::string> add_rules(Tier tier, const std::vector<std::string> &rules);
 
-	std::expected<void, std::string> load_rules(RuleProfile profile,
-						    const std::vector<std::string> &conventions,
+	std::expected<void, std::string> load_rules(RuleProfile profile, const std::vector<std::string> &conventions,
 						    const std::vector<std::string> &entries);
 
 	std::expected<FactSet, std::string> parse_facts(std::string_view text) const;
 
-	std::expected<Resolution, std::string>
-	resolve(const Site &site, const std::vector<Layer> &layers, const Request &request = {});
+	std::expected<Resolution, std::string> resolve(const Site &site, const std::vector<Layer> &layers,
+						       const Request &request = {});
 
 	std::vector<std::string> unused_rules() const;
 	const Schema &schema() const;
@@ -152,16 +149,15 @@ struct Entry {
 	FactSet facts;
 };
 
-std::expected<std::vector<Entry>, std::string>
-parse_entries(const Engine &engine, const std::vector<std::string> &entries);
+std::expected<std::vector<Entry>, std::string> parse_entries(const Engine &engine,
+							     const std::vector<std::string> &entries);
 
 class EntryTable {
 public:
 	EntryTable() = default;
-	explicit EntryTable(std::vector<Entry> entries)
-	    : entries_(std::move(entries)), used_(entries_.size(), false) {}
-	FactSet lookup(const std::string &declaration, const std::string &parameter,
-		       const std::string &path, bool &any);
+	explicit EntryTable(std::vector<Entry> entries) : entries_(std::move(entries)), used_(entries_.size(), false) {}
+	FactSet lookup(const std::string &declaration, const std::string &parameter, const std::string &path,
+		       bool &any);
 	std::vector<std::string> unused(const std::string &noun) const;
 
 private:
@@ -187,8 +183,7 @@ public:
 	Client &operator=(Client &&) noexcept;
 	~Client();
 
-	std::expected<Resolution, std::string> resolve(const Site &site, const FactSet &stated,
-						       const Target &target,
+	std::expected<Resolution, std::string> resolve(const Site &site, const FactSet &stated, const Target &target,
 						       const Request &request = {});
 
 	std::vector<std::string> unused() const;

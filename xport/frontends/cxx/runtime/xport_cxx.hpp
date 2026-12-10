@@ -36,7 +36,12 @@
 
 namespace xport {
 
-enum class NameSource { Hardcoded, PreferHardcoded, PreferRtti, Rtti, };
+enum class NameSource {
+	Hardcoded,
+	PreferHardcoded,
+	PreferRtti,
+	Rtti,
+};
 
 struct Failure {
 	xp_error_kind kind;
@@ -86,8 +91,7 @@ template <NameSource Mode, class T> std::string specific_name(const T &e, const 
 #ifdef XPORT_HAVE_RTTI
 		return rtti_name(e) + " (via rtti)";
 #else
-		static_assert(Mode != NameSource::Rtti,
-			      "exception_names = rtti needs a shim compiled with RTTI");
+		static_assert(Mode != NameSource::Rtti, "exception_names = rtti needs a shim compiled with RTTI");
 		return literal;
 #endif
 	}
@@ -101,12 +105,9 @@ template <NameSource Mode> std::string generic_name(const std::exception &e) {
 	} else {
 #ifdef XPORT_HAVE_RTTI
 		std::string name = rtti_name(e);
-		return Mode == NameSource::PreferHardcoded && name == "std::exception"
-			   ? name
-			   : name + " (via rtti)";
+		return Mode == NameSource::PreferHardcoded && name == "std::exception" ? name : name + " (via rtti)";
 #else
-		static_assert(Mode != NameSource::Rtti,
-			      "exception_names = rtti needs a shim compiled with RTTI");
+		static_assert(Mode != NameSource::Rtti, "exception_names = rtti needs a shim compiled with RTTI");
 		return "std::exception";
 #endif
 	}
@@ -142,14 +143,12 @@ xp_status guard(xp_error **err, std::initializer_list<const char *> names, Body 
 	*err = nullptr;
 	try {
 		try {
-			return detail::chain<Mode, std::tuple<Thrown...>, sizeof...(Thrown)>(
-			    err, names.begin(), body);
+			return detail::chain<Mode, std::tuple<Thrown...>, sizeof...(Thrown)>(err, names.begin(), body);
 		} catch (const Failure &f) {
 			*err = xp_error_new(f.kind, f.message.c_str(), "");
 			return f.kind;
 		} catch (const std::exception &e) {
-			*err = xp_error_new(XP_ERR_EXCEPTION, e.what(),
-					    detail::generic_name<Mode>(e).c_str());
+			*err = xp_error_new(XP_ERR_EXCEPTION, e.what(), detail::generic_name<Mode>(e).c_str());
 			return XP_ERR_EXCEPTION;
 		} catch (...) {
 			*err = xp_error_new(XP_ERR_EXCEPTION, "unknown exception", "");
@@ -188,8 +187,7 @@ private:
 	std::vector<const void *> write_targets_;
 
 public:
-	void remember_parent(size_t index, std::shared_ptr<const BorrowSource> source,
-			     bool writable) {
+	void remember_parent(size_t index, std::shared_ptr<const BorrowSource> source, bool writable) {
 		if (parents_.size() <= index) {
 			parents_.resize(index + 1);
 		}
@@ -202,10 +200,8 @@ public:
 	}
 
 	void check_write_target(const void *address) {
-		if (std::find(write_targets_.begin(), write_targets_.end(), address) !=
-		    write_targets_.end()) {
-			throw Failure{XP_ERR_UNSUPPORTED,
-				      "writable callback arguments share the same storage"};
+		if (std::find(write_targets_.begin(), write_targets_.end(), address) != write_targets_.end()) {
+			throw Failure{XP_ERR_UNSUPPORTED, "writable callback arguments share the same storage"};
 		}
 
 		write_targets_.push_back(address);
@@ -256,22 +252,18 @@ template <class T> T array_element(const xp_array &array, size_t index) {
 	size_t physical;
 	if (array.data == nullptr || !xp_array_index(&array, index, &physical) ||
 	    physical > (SIZE_MAX - sizeof(T)) / sizeof(T)) {
-		throw Failure{XP_ERR_INVALID_ARGUMENT,
-			      "collection index exceeds the backing buffer"};
+		throw Failure{XP_ERR_INVALID_ARGUMENT, "collection index exceeds the backing buffer"};
 	}
 
 	T value;
-	::memcpy(&value, static_cast<const unsigned char *>(array.data) + physical * sizeof(T),
-		 sizeof(T));
+	::memcpy(&value, static_cast<const unsigned char *>(array.data) + physical * sizeof(T), sizeof(T));
 
 	return value;
 }
 
 inline size_t array_size(const xp_array &array, xp_dtype dtype) {
-	if (array.rank != 1 || array.shape == nullptr || array.strides == nullptr ||
-	    array.dtype != dtype) {
-		throw Failure{XP_ERR_INVALID_ARGUMENT,
-			      "expected a rank-one collection with the declared element type"};
+	if (array.rank != 1 || array.shape == nullptr || array.strides == nullptr || array.dtype != dtype) {
+		throw Failure{XP_ERR_INVALID_ARGUMENT, "expected a rank-one collection with the declared element type"};
 	}
 
 	return array.shape[0];
@@ -280,14 +272,12 @@ inline size_t array_size(const xp_array &array, xp_dtype dtype) {
 template <class Integer> void check_covers(size_t size, Integer extent) {
 	if constexpr (std::is_signed_v<Integer>) {
 		if (extent < 0) {
-			throw Failure{XP_ERR_INVALID_ARGUMENT,
-				      "a buffer's extent parameter is negative"};
+			throw Failure{XP_ERR_INVALID_ARGUMENT, "a buffer's extent parameter is negative"};
 		}
 	}
 
 	if (static_cast<uint64_t>(extent) > size) {
-		throw Failure{XP_ERR_INVALID_ARGUMENT,
-			      "a buffer is shorter than the extent its contract declares"};
+		throw Failure{XP_ERR_INVALID_ARGUMENT, "a buffer is shorter than the extent its contract declares"};
 	}
 }
 
@@ -319,8 +309,7 @@ inline void check_accessor(xp_status status, xp_error *error) {
 
 inline size_t accessor_size(const xp_accessor &accessor) {
 	if (accessor.size == nullptr || accessor.get == nullptr) {
-		throw Failure{XP_ERR_INVALID_ARGUMENT,
-			      "collection accessor requires size and get callbacks"};
+		throw Failure{XP_ERR_INVALID_ARGUMENT, "collection accessor requires size and get callbacks"};
 	}
 
 	size_t size = 0;
@@ -348,53 +337,56 @@ template <class T> xp_accessor collection_accessor(T *data, size_t size, ResultS
 
 	auto *buffer = storage.allocate<Buffer>(1);
 	*buffer = {data, size};
-	return {buffer,
-		[](void *ctx, size_t *out, xp_error **err) -> xp_status {
-			if (err) {
-				*err = nullptr;
-			}
+	return {
+	    buffer,
+	    [](void *ctx, size_t *out, xp_error **err) -> xp_status {
+		    if (err) {
+			    *err = nullptr;
+		    }
 
-			if (!out) {
-				return XP_ERR_INVALID_ARGUMENT;
-			}
+		    if (!out) {
+			    return XP_ERR_INVALID_ARGUMENT;
+		    }
 
-			*out = static_cast<Buffer *>(ctx)->size;
-			return XP_OK;
-		},
-		[](void *ctx, size_t index, void *out, xp_error **err) -> xp_status {
-			if (err) {
-				*err = nullptr;
-			}
+		    *out = static_cast<Buffer *>(ctx)->size;
+		    return XP_OK;
+	    },
+	    [](void *ctx, size_t index, void *out, xp_error **err) -> xp_status {
+		    if (err) {
+			    *err = nullptr;
+		    }
 
-			const auto &buffer = *static_cast<Buffer *>(ctx);
-			if (!out || index >= buffer.size) {
-				return XP_ERR_INVALID_ARGUMENT;
-			}
+		    const auto &buffer = *static_cast<Buffer *>(ctx);
+		    if (!out || index >= buffer.size) {
+			    return XP_ERR_INVALID_ARGUMENT;
+		    }
 
-			::memcpy(out, buffer.data + index, sizeof(T));
-			return XP_OK;
-		},
-		nullptr,
-		nullptr,
-		{nullptr, nullptr},};
+		    ::memcpy(out, buffer.data + index, sizeof(T));
+		    return XP_OK;
+	    },
+	    nullptr,
+	    nullptr,
+	    {nullptr, nullptr},
+	};
 }
 
-template <class T>
-xp_array collection_array(T *data, size_t size, xp_dtype dtype, ResultStorage &storage) {
+template <class T> xp_array collection_array(T *data, size_t size, xp_dtype dtype, ResultStorage &storage) {
 	auto *shape = storage.allocate<size_t>(1);
 	auto *strides = storage.allocate<ptrdiff_t>(1);
 	*shape = size;
 	*strides = 1;
-	return {data,
-		dtype,
-		1,
-		shape,
-		strides,
-		0,
-		alignof(T),
-		size,
-		XP_ARRAY_READONLY | XP_ARRAY_CONTIGUOUS | XP_ARRAY_FORTRAN,
-		{nullptr, nullptr},};
+	return {
+	    data,
+	    dtype,
+	    1,
+	    shape,
+	    strides,
+	    0,
+	    alignof(T),
+	    size,
+	    XP_ARRAY_READONLY | XP_ARRAY_CONTIGUOUS | XP_ARRAY_FORTRAN,
+	    {nullptr, nullptr},
+	};
 }
 
 template <class Native, class Abi, class Codec> struct Callback;
@@ -425,42 +417,34 @@ struct Callback<std::function<Result(Args...)>, AbiResult(AbiArgs...), Codec> {
 			return guard(error, {}, [&] {
 				auto &reply = *static_cast<Reply *>(context);
 				if (reply.value) {
-					throw Failure{XP_ERR_INVALID_ARGUMENT,
-						      "callback supplied multiple results"};
+					throw Failure{XP_ERR_INVALID_ARGUMENT, "callback supplied multiple results"};
 				}
 
-				reply.value.emplace(
-				    Codec::decode_result(*static_cast<const AbiResult *>(value),
-							 *reply.retained, *reply.arguments));
+				reply.value.emplace(Codec::decode_result(*static_cast<const AbiResult *>(value),
+									 *reply.retained, *reply.arguments));
 			});
 		}
 	}
 
 	template <size_t... I>
-	static Result call(xp_callback callback, ResultStorage &retained, std::index_sequence<I...>,
-			   Args... args) {
+	static Result call(xp_callback callback, ResultStorage &retained, std::index_sequence<I...>, Args... args) {
 		ResultStorage storage;
 		std::tuple<AbiArgs...> converted{};
-		(Codec::encode_arg(std::integral_constant<size_t, I>{}, args,
-				   std::get<I>(converted), storage),
-		 ...);
+		(Codec::encode_arg(std::integral_constant<size_t, I>{}, args, std::get<I>(converted), storage), ...);
 
-		const std::array<const void *, sizeof...(Args)> pointers{
-		    &std::get<I>(converted)...};
+		const std::array<const void *, sizeof...(Args)> pointers{&std::get<I>(converted)...};
 		xp_error *error = nullptr;
 		Reply reply;
 		reply.retained = &retained;
 		reply.arguments = &storage;
 
-		const auto status =
-		    callback.fn(callback.userdata, pointers.data(),
-				std::is_void_v<Result> ? nullptr : &receive, &reply, &error);
+		const auto status = callback.fn(callback.userdata, pointers.data(),
+						std::is_void_v<Result> ? nullptr : &receive, &reply, &error);
 		check(status, error);
 
 		if constexpr (!std::is_void_v<Result>) {
 			if (!reply.value) {
-				throw Failure{XP_ERR_INVALID_ARGUMENT,
-					      "callback omitted its result"};
+				throw Failure{XP_ERR_INVALID_ARGUMENT, "callback omitted its result"};
 			}
 
 			return std::move(*reply.value);
@@ -473,24 +457,21 @@ struct Callback<std::function<Result(Args...)>, AbiResult(AbiArgs...), Codec> {
 		}
 
 		if ((callback.retain == nullptr) != (callback.release == nullptr)) {
-			throw Failure{XP_ERR_INVALID_ARGUMENT,
-				      "callback retain and release must be paired"};
+			throw Failure{XP_ERR_INVALID_ARGUMENT, "callback retain and release must be paired"};
 		}
 
 		if (callback.retain) {
 			callback.retain(callback.userdata);
 		}
 
-		std::shared_ptr<void> owner(callback.userdata,
-					    [release = callback.release](void *data) {
-						    if (release) {
-							    release(data);
-						    }
-					    });
+		std::shared_ptr<void> owner(callback.userdata, [release = callback.release](void *data) {
+			if (release) {
+				release(data);
+			}
+		});
 
 		auto retained = std::make_shared<ResultStorage>();
-		return [callback, owner = std::move(owner),
-			retained = std::move(retained)](Args... args) -> Result {
+		return [callback, owner = std::move(owner), retained = std::move(retained)](Args... args) -> Result {
 			return call(callback, *retained, std::index_sequence_for<Args...>{},
 				    std::forward<Args>(args)...);
 		};
@@ -502,13 +483,12 @@ struct Callback<std::function<Result(Args...)>, AbiResult(AbiArgs...), Codec> {
 	};
 
 	template <size_t... I>
-	static void invoke(State *state, const void *const *args, xp_callback_sink sink,
-			   void *context, std::index_sequence<I...>) {
+	static void invoke(State *state, const void *const *args, xp_callback_sink sink, void *context,
+			   std::index_sequence<I...>) {
 		ResultStorage inputs;
 		auto call = [&]() -> Result {
-			return state->function(
-			    Codec::decode_arg(std::integral_constant<size_t, I>{},
-					      *static_cast<const AbiArgs *>(args[I]), inputs)...);
+			return state->function(Codec::decode_arg(std::integral_constant<size_t, I>{},
+								 *static_cast<const AbiArgs *>(args[I]), inputs)...);
 		};
 
 		if constexpr (std::is_void_v<Result>) {
@@ -516,8 +496,7 @@ struct Callback<std::function<Result(Args...)>, AbiResult(AbiArgs...), Codec> {
 			inputs.write_back();
 		} else {
 			if (sink == nullptr) {
-				throw Failure{XP_ERR_INVALID_ARGUMENT,
-					      "callback requires a result sink"};
+				throw Failure{XP_ERR_INVALID_ARGUMENT, "callback requires a result sink"};
 			}
 
 			ResultStorage storage;
@@ -536,22 +515,23 @@ struct Callback<std::function<Result(Args...)>, AbiResult(AbiArgs...), Codec> {
 			return {};
 		}
 
-		return {[](void *data, const void *const *args, xp_callback_sink sink,
-			   void *context, xp_error **error) {
-				return guard(error, {}, [&] {
-					invoke(static_cast<State *>(data), args, sink, context,
-					       std::index_sequence_for<Args...>{});
-				});
-			},
+		return {
+		    [](void *data, const void *const *args, xp_callback_sink sink, void *context, xp_error **error) {
+			    return guard(error, {}, [&] {
+				    invoke(static_cast<State *>(data), args, sink, context,
+					   std::index_sequence_for<Args...>{});
+			    });
+		    },
 
-			new State{std::move(function)},
-			[](void *data) { ++static_cast<State *>(data)->references; },
-			[](void *data) {
-				auto *state = static_cast<State *>(data);
-				if (--state->references == 0) {
-					delete state;
-				}
-			},};
+		    new State{std::move(function)},
+		    [](void *data) { ++static_cast<State *>(data)->references; },
+		    [](void *data) {
+			    auto *state = static_cast<State *>(data);
+			    if (--state->references == 0) {
+				    delete state;
+			    }
+		    },
+		};
 	}
 };
 
@@ -575,8 +555,7 @@ struct PinToken {
 
 	PinToken() = default;
 
-	PinToken(std::shared_ptr<PinState> s, std::shared_ptr<const void> h)
-	    : state(std::move(s)), hold(std::move(h)) {
+	PinToken(std::shared_ptr<PinState> s, std::shared_ptr<const void> h) : state(std::move(s)), hold(std::move(h)) {
 		if (state) {
 			++state->holders;
 		}
@@ -698,34 +677,28 @@ template <class T> struct Pin {
 
 namespace detail {
 
-template <class T> xp_handle make(Slot<T> *slot, const xp_type_info *type) {
-	return xp_handle{slot, type};
-}
+template <class T> xp_handle make(Slot<T> *slot, const xp_type_info *type) { return xp_handle{slot, type}; }
 
 template <class T> Slot<T> &slot_of(xp_handle h, const xp_type_info *expected) {
 	if (h.type != expected) {
 		throw Failure{XP_ERR_WRONG_TYPE, std::string("a handle of class ") +
 						     (h.type != nullptr ? h.type->name : "(none)") +
-						     " was passed where " + expected->name +
-						     " was expected"};
+						     " was passed where " + expected->name + " was expected"};
 	}
 
 	if (h.ptr == nullptr) {
-		throw Failure{XP_ERR_NULL_DEREF,
-			      std::string("the ") + expected->name + " handle is null or released"};
+		throw Failure{XP_ERR_NULL_DEREF, std::string("the ") + expected->name + " handle is null or released"};
 	}
 
 	return *static_cast<Slot<T> *>(h.ptr);
 }
 
-template <class T>
-void require_free_of_retained(const Slot<T> &slot, const xp_type_info *expected) {
+template <class T> void require_free_of_retained(const Slot<T> &slot, const xp_type_info *expected) {
 	if (!slot.retained.empty() || !slot.pinned.empty()) {
-		throw Failure{XP_ERR_INVALID_ARGUMENT,
-			      std::string("this ") + expected->name +
-				  " keeps pointers to storage or to other objects, which "
-				  "only its handle holds alive, so it "
-				  "cannot be handed to the provider"};
+		throw Failure{XP_ERR_INVALID_ARGUMENT, std::string("this ") + expected->name +
+							   " keeps pointers to storage or to other objects, which "
+							   "only its handle holds alive, so it "
+							   "cannot be handed to the provider"};
 	}
 }
 
@@ -733,8 +706,7 @@ template <class T> Slot<T> &live_slot(xp_handle h, const xp_type_info *expected)
 	Slot<T> &slot = slot_of<T>(h, expected);
 	if (slot.taken) {
 		throw Failure{XP_ERR_NULL_DEREF,
-			      std::string("the ") + expected->name +
-				  " object was handed to the provider and is gone"};
+			      std::string("the ") + expected->name + " object was handed to the provider and is gone"};
 	}
 
 	return slot;
@@ -746,8 +718,7 @@ template <class T, class... Args> std::unique_ptr<T> construct(Args &&...args) {
 	if constexpr (std::is_constructible_v<T, Args...>) {
 		return std::make_unique<T>(std::forward<Args>(args)...);
 	} else {
-		throw Failure{XP_ERR_UNSUPPORTED,
-			      "the native constructor call is ambiguous or inaccessible"};
+		throw Failure{XP_ERR_UNSUPPORTED, "the native constructor call is ambiguous or inaccessible"};
 	}
 }
 
@@ -786,8 +757,8 @@ template <class T> xp_handle new_weak(std::weak_ptr<T> object, const xp_type_inf
 }
 
 template <class T>
-xp_handle new_borrowed(T *object, const xp_type_info *type,
-		       std::shared_ptr<const BorrowSource> parent = {}, bool writable = true) {
+xp_handle new_borrowed(T *object, const xp_type_info *type, std::shared_ptr<const BorrowSource> parent = {},
+		       bool writable = true) {
 	if (object == nullptr) {
 		return xp_handle{nullptr, type};
 	}
@@ -806,9 +777,8 @@ xp_handle new_borrowed(T *object, const xp_type_info *type,
 }
 
 template <bool Shared, class T>
-xp_accessor handle_accessor(const std::vector<T> &values, const xp_type_info *type,
-			    ResultStorage &storage, std::shared_ptr<const BorrowSource> parent = {},
-			    bool writable = true) {
+xp_accessor handle_accessor(const std::vector<T> &values, const xp_type_info *type, ResultStorage &storage,
+			    std::shared_ptr<const BorrowSource> parent = {}, bool writable = true) {
 	struct Buffer {
 		std::vector<T> values;
 		const xp_type_info *type;
@@ -819,60 +789,61 @@ xp_accessor handle_accessor(const std::vector<T> &values, const xp_type_info *ty
 	auto *buffer = storage.allocate<Buffer>(1);
 	*buffer = {values, type, std::move(parent), writable};
 
-	return {buffer,
-		[](void *ctx, size_t *out, xp_error **err) -> xp_status {
-			if (err) {
-				*err = nullptr;
-			}
+	return {
+	    buffer,
+	    [](void *ctx, size_t *out, xp_error **err) -> xp_status {
+		    if (err) {
+			    *err = nullptr;
+		    }
 
-			if (!out) {
-				return XP_ERR_INVALID_ARGUMENT;
-			}
+		    if (!out) {
+			    return XP_ERR_INVALID_ARGUMENT;
+		    }
 
-			*out = static_cast<const Buffer *>(ctx)->values.size();
-			return XP_OK;
-		},
-		[](void *ctx, size_t index, void *out, xp_error **err) -> xp_status {
-			return guard(err, {}, [&] {
-				const auto &source = *static_cast<const Buffer *>(ctx);
-				if (!out || index >= source.values.size()) {
-					throw Failure{XP_ERR_INVALID_ARGUMENT,
-						      "invalid handle collection read"};
-				}
+		    *out = static_cast<const Buffer *>(ctx)->values.size();
+		    return XP_OK;
+	    },
+	    [](void *ctx, size_t index, void *out, xp_error **err) -> xp_status {
+		    return guard(err, {}, [&] {
+			    const auto &source = *static_cast<const Buffer *>(ctx);
+			    if (!out || index >= source.values.size()) {
+				    throw Failure{XP_ERR_INVALID_ARGUMENT, "invalid handle collection read"};
+			    }
 
-				auto &handle = *static_cast<xp_handle *>(out);
-				if constexpr (Shared) {
-					const auto &value = source.values[index];
+			    auto &handle = *static_cast<xp_handle *>(out);
+			    if constexpr (Shared) {
+				    const auto &value = source.values[index];
 
-					if (source.parent) {
-						handle = new_borrowed(value.get(), source.type, source.parent, source.writable);
+				    if (source.parent) {
+					    handle =
+						new_borrowed(value.get(), source.type, source.parent, source.writable);
 
-						if (handle.ptr) {
-							using Object = typename T::element_type;
-							static_cast<Slot<Object> *>(handle.ptr)
-							    ->shared = value;
-						}
-					} else {
-						handle = new_shared(value, source.type);
-					}
-				} else {
-					handle = new_value(source.values[index], source.type);
-				}
-			});
-		},
-		nullptr,
-		nullptr,
-		{nullptr, nullptr},};
+					    if (handle.ptr) {
+						    using Object = typename T::element_type;
+						    static_cast<Slot<Object> *>(handle.ptr)->shared = value;
+					    }
+				    } else {
+					    handle = new_shared(value, source.type);
+				    }
+			    } else {
+				    handle = new_value(source.values[index], source.type);
+			    }
+		    });
+	    },
+	    nullptr,
+	    nullptr,
+	    {nullptr, nullptr},
+	};
 }
 
 template <class Vector>
 xp_accessor borrowed_accessor(Vector &values, const xp_type_info *type, ResultStorage &storage,
 			      std::shared_ptr<const BorrowSource> parent, bool writable) {
 	using Item = typename std::remove_const_t<Vector>::value_type;
-	using Object = std::conditional_t<std::is_pointer_v<Item>, std::remove_pointer_t<Item>, std::conditional_t<std::is_const_v<Vector>, const Item, Item>>;
+	using Object = std::conditional_t<std::is_pointer_v<Item>, std::remove_pointer_t<Item>,
+					  std::conditional_t<std::is_const_v<Vector>, const Item, Item>>;
 	if (!parent) {
-		throw Failure{XP_ERR_INVALID_ARGUMENT,
-			      "borrowed handle collection has no live parent"};
+		throw Failure{XP_ERR_INVALID_ARGUMENT, "borrowed handle collection has no live parent"};
 	}
 
 	struct Buffer {
@@ -895,35 +866,35 @@ xp_accessor borrowed_accessor(Vector &values, const xp_type_info *type, ResultSt
 		}
 	}
 
-	return {&buffer,
-		[](void *ctx, size_t *out, xp_error **err) -> xp_status {
-			if (err) {
-				*err = nullptr;
-			}
+	return {
+	    &buffer,
+	    [](void *ctx, size_t *out, xp_error **err) -> xp_status {
+		    if (err) {
+			    *err = nullptr;
+		    }
 
-			if (!out) {
-				return XP_ERR_INVALID_ARGUMENT;
-			}
+		    if (!out) {
+			    return XP_ERR_INVALID_ARGUMENT;
+		    }
 
-			*out = static_cast<Buffer *>(ctx)->pointers.size();
-			return XP_OK;
-		},
-		[](void *ctx, size_t i, void *out, xp_error **err) -> xp_status {
-			return guard(err, {}, [&] {
-				const auto &buffer = *static_cast<const Buffer *>(ctx);
-				if (!out || i >= buffer.pointers.size()) {
-					throw Failure{XP_ERR_INVALID_ARGUMENT,
-						      "invalid borrowed collection read"};
-				}
+		    *out = static_cast<Buffer *>(ctx)->pointers.size();
+		    return XP_OK;
+	    },
+	    [](void *ctx, size_t i, void *out, xp_error **err) -> xp_status {
+		    return guard(err, {}, [&] {
+			    const auto &buffer = *static_cast<const Buffer *>(ctx);
+			    if (!out || i >= buffer.pointers.size()) {
+				    throw Failure{XP_ERR_INVALID_ARGUMENT, "invalid borrowed collection read"};
+			    }
 
-				*static_cast<xp_handle *>(out) =
-				    new_borrowed(buffer.pointers[i], buffer.type, buffer.parent,
-						 buffer.writable);
-			});
-		},
-		nullptr,
-		nullptr,
-		{nullptr, nullptr},};
+			    *static_cast<xp_handle *>(out) =
+				new_borrowed(buffer.pointers[i], buffer.type, buffer.parent, buffer.writable);
+		    });
+	    },
+	    nullptr,
+	    nullptr,
+	    {nullptr, nullptr},
+	};
 }
 
 template <class T> void retain_in(xp_handle h, ResultStorage &&storage) {
@@ -1079,8 +1050,7 @@ inline void pin_graph_changed(std::shared_ptr<PinState> state) {
 
 template <class T> void release_handle(xp_handle h, const xp_type_info *expected) {
 	if (h.type != expected) {
-		throw Failure{XP_ERR_WRONG_TYPE,
-			      std::string("release: not a ") + expected->name + " handle"};
+		throw Failure{XP_ERR_WRONG_TYPE, std::string("release: not a ") + expected->name + " handle"};
 	}
 
 	auto *slot = static_cast<Slot<T> *>(h.ptr);
@@ -1097,12 +1067,10 @@ template <class T> void release_handle(xp_handle h, const xp_type_info *expected
 }
 
 template <class T>
-Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true,
-	   bool track_borrows = false) {
+Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true, bool track_borrows = false) {
 	Slot<T> &slot = detail::live_slot<T>(h, expected);
 	if (writable && !slot.writable) {
-		throw Failure{XP_ERR_INVALID_ARGUMENT,
-			      std::string(expected->name) + " handle is read-only"};
+		throw Failure{XP_ERR_INVALID_ARGUMENT, std::string(expected->name) + " handle is read-only"};
 	}
 
 	Pin<T> out;
@@ -1129,8 +1097,7 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true,
 		}
 
 		if (out.ptr == nullptr) {
-			throw Failure{XP_ERR_NULL_DEREF,
-				      std::string("the ") + expected->name + " object has expired"};
+			throw Failure{XP_ERR_NULL_DEREF, std::string("the ") + expected->name + " object has expired"};
 		}
 
 		break;
@@ -1138,11 +1105,9 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true,
 	case Slot<T>::Kind::Borrowed:
 		for (std::shared_ptr<const BorrowSource> source = slot.source; source != nullptr;
 		     source = source->parent) {
-			if (!source->valid ||
-			    (source->weak && !(out.hold = source->weak_object.lock()))) {
-				throw Failure{XP_ERR_NULL_DEREF, std::string("the parent of the ") +
-								     expected->name +
-								     " handle is gone"};
+			if (!source->valid || (source->weak && !(out.hold = source->weak_object.lock()))) {
+				throw Failure{XP_ERR_NULL_DEREF,
+					      std::string("the parent of the ") + expected->name + " handle is gone"};
 			}
 
 			if (!out.root && source->pin_root) {
@@ -1152,8 +1117,7 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true,
 
 		if (slot.shared) {
 			if (out.hold) {
-				out.hold = std::make_shared<
-				    std::pair<std::shared_ptr<const void>, std::shared_ptr<T>>>(
+				out.hold = std::make_shared<std::pair<std::shared_ptr<const void>, std::shared_ptr<T>>>(
 				    std::move(out.hold), slot.shared);
 			} else {
 				out.hold = slot.shared;
@@ -1179,28 +1143,24 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true,
 			slot.source->weak_object = slot.weak;
 			switch (slot.kind) {
 			case Slot<T>::Kind::Owned:
-				slot.source->pin_root = [&slot] {
-					return PinToken(slot.pin_state(), nullptr);
-				};
+				slot.source->pin_root = [&slot] { return PinToken(slot.pin_state(), nullptr); };
 				slot.source->retained = &slot.retained;
 				slot.source->pinned = &slot.pinned;
 
 				break;
 			case Slot<T>::Kind::Shared:
 			case Slot<T>::Kind::Weak:
-				slot.source->pin_root =
-				    [shared = std::weak_ptr<T>(slot.kind == Slot<T>::Kind::Shared
-								   ? slot.shared
-								   : slot.weak.lock())] {
-					    auto object = shared.lock();
-					    if (!object) {
-						    throw Failure{XP_ERR_NULL_DEREF,
-								  "the object a borrowed handle "
-								  "came from has expired"};
-					    }
+				slot.source->pin_root = [shared = std::weak_ptr<T>(slot.kind == Slot<T>::Kind::Shared
+										       ? slot.shared
+										       : slot.weak.lock())] {
+					auto object = shared.lock();
+					if (!object) {
+						throw Failure{XP_ERR_NULL_DEREF, "the object a borrowed handle "
+										 "came from has expired"};
+					}
 
-					    return PinToken(nullptr, object);
-				    };
+					return PinToken(nullptr, object);
+				};
 				break;
 			case Slot<T>::Kind::Borrowed:
 				break;
@@ -1214,8 +1174,7 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true,
 }
 
 template <class Base, class Derived>
-bool try_upcast(xp_handle h, const xp_type_info *actual, bool writable, bool track,
-		Pin<Base> &out) {
+bool try_upcast(xp_handle h, const xp_type_info *actual, bool writable, bool track, Pin<Base> &out) {
 	if constexpr (std::is_convertible_v<Derived *, Base *> && !std::is_same_v<Derived, Base>) {
 		if (h.type == actual) {
 			auto from = pin<Derived>(h, actual, writable, track);
@@ -1237,8 +1196,7 @@ bool try_upcast(xp_handle h, const xp_type_info *actual, bool writable, bool tra
 	return false;
 }
 
-template <class T>
-Pin<T> pin_nullable(xp_handle h, const xp_type_info *expected, bool writable = true) {
+template <class T> Pin<T> pin_nullable(xp_handle h, const xp_type_info *expected, bool writable = true) {
 	if (h.ptr == nullptr && (h.type == nullptr || h.type == expected)) {
 		return Pin<T>{};
 	}
@@ -1247,23 +1205,24 @@ Pin<T> pin_nullable(xp_handle h, const xp_type_info *expected, bool writable = t
 }
 
 template <class T> xp_callback_handle callback_borrow_descriptor(xp_handle value, bool writable) {
-	return {value, writable, [](xp_handle handle, xp_handle *out, xp_error **err) -> xp_status {
-			return guard(err, {}, [&] {
-				if (!out || !handle.type) {
-					throw Failure{XP_ERR_INVALID_ARGUMENT,
-						      "invalid callback handle retention"};
-				}
+	return {
+	    value,
+	    writable,
+	    [](xp_handle handle, xp_handle *out, xp_error **err) -> xp_status {
+		    return guard(err, {}, [&] {
+			    if (!out || !handle.type) {
+				    throw Failure{XP_ERR_INVALID_ARGUMENT, "invalid callback handle retention"};
+			    }
 
-				const auto &slot = detail::slot_of<T>(handle, handle.type);
-				*out = new_borrowed(slot.borrowed, handle.type, slot.source->parent,
-						    slot.writable);
-			});
-		},};
+			    const auto &slot = detail::slot_of<T>(handle, handle.type);
+			    *out = new_borrowed(slot.borrowed, handle.type, slot.source->parent, slot.writable);
+		    });
+	    },
+	};
 }
 
 template <class T>
-xp_callback_handle borrow_callback_argument(T *object, const xp_type_info *type,
-					    ResultStorage &storage, size_t index) {
+xp_callback_handle borrow_callback_argument(T *object, const xp_type_info *type, ResultStorage &storage, size_t index) {
 	using Value = std::remove_const_t<T>;
 	if (object == nullptr) {
 		return {};
@@ -1284,8 +1243,8 @@ xp_callback_handle borrow_callback_argument(T *object, const xp_type_info *type,
 }
 
 template <class T, class PinValue>
-T *pin_callback_argument(xp_callback_handle handle, const xp_type_info *type, bool nullable,
-			 ResultStorage &storage, size_t index, PinValue pin_value) {
+T *pin_callback_argument(xp_callback_handle handle, const xp_type_info *type, bool nullable, ResultStorage &storage,
+			 size_t index, PinValue pin_value) {
 	using Value = std::remove_const_t<T>;
 	if (nullable && handle.value.ptr == nullptr && handle.value.type == nullptr) {
 		return nullptr;
@@ -1315,22 +1274,19 @@ T *read_borrowed_callback_result(xp_callback_borrowed in, const xp_type_info *ty
 		}
 	}
 
-	throw Failure{XP_ERR_INVALID_ARGUMENT,
-		      "callback result must be borrowed from its declared argument"};
+	throw Failure{XP_ERR_INVALID_ARGUMENT, "callback result must be borrowed from its declared argument"};
 }
 
 template <class T>
-xp_callback_borrowed
-write_borrowed_callback_result(T *object, const xp_type_info *type, size_t index,
-			       ResultStorage::CallbackParent parent, ResultStorage &storage) {
+xp_callback_borrowed write_borrowed_callback_result(T *object, const xp_type_info *type, size_t index,
+						    ResultStorage::CallbackParent parent, ResultStorage &storage) {
 	using Value = std::remove_const_t<T>;
 	if (!object) {
 		return {{}, index};
 	}
 
 	if (!parent.source) {
-		throw Failure{XP_ERR_INVALID_ARGUMENT,
-			      "callback result has no live parent argument"};
+		throw Failure{XP_ERR_INVALID_ARGUMENT, "callback result has no live parent argument"};
 	}
 
 	auto &slot = *storage.allocate<std::unique_ptr<Slot<Value>>>(1);
@@ -1346,10 +1302,9 @@ template <class T> T take_value(xp_handle h, const xp_type_info *expected) {
 	} else {
 		Slot<T> &slot = detail::live_slot<T>(h, expected);
 		if (slot.kind != Slot<T>::Kind::Owned) {
-			throw Failure{
-			    XP_ERR_INVALID_ARGUMENT,
-			    std::string(expected->name) +
-				" cannot be copied, and this handle does not own its object"};
+			throw Failure{XP_ERR_INVALID_ARGUMENT,
+				      std::string(expected->name) +
+					  " cannot be copied, and this handle does not own its object"};
 		}
 
 		detail::require_free_of_retained(slot, expected);
@@ -1367,8 +1322,7 @@ template <class T> std::unique_ptr<T> take_unique(xp_handle h, const xp_type_inf
 
 	Slot<T> &slot = detail::live_slot<T>(h, expected);
 	if (slot.kind != Slot<T>::Kind::Owned) {
-		throw Failure{XP_ERR_INVALID_ARGUMENT, std::string("only a handle that owns its ") +
-							   expected->name +
+		throw Failure{XP_ERR_INVALID_ARGUMENT, std::string("only a handle that owns its ") + expected->name +
 							   " can be handed to the provider"};
 	}
 
@@ -1396,8 +1350,7 @@ template <class T> std::shared_ptr<T> take_shared(xp_handle h, const xp_type_inf
 	case Slot<T>::Kind::Weak: {
 		std::shared_ptr<T> locked = slot.weak.lock();
 		if (!locked) {
-			throw Failure{XP_ERR_NULL_DEREF,
-				      std::string("the ") + expected->name + " object has expired"};
+			throw Failure{XP_ERR_NULL_DEREF, std::string("the ") + expected->name + " object has expired"};
 		}
 
 		return locked;
@@ -1407,13 +1360,12 @@ template <class T> std::shared_ptr<T> take_shared(xp_handle h, const xp_type_inf
 		break;
 	}
 
-	throw Failure{XP_ERR_INVALID_ARGUMENT, std::string("a borrowed ") + expected->name +
-						   " cannot be shared with the provider"};
+	throw Failure{XP_ERR_INVALID_ARGUMENT,
+		      std::string("a borrowed ") + expected->name + " cannot be shared with the provider"};
 }
 
 template <bool Shared, class Holder, class T = typename Holder::element_type>
-xp_callback_handle own_callback_result(Holder object, const xp_type_info *type,
-				       ResultStorage &storage) {
+xp_callback_handle own_callback_result(Holder object, const xp_type_info *type, ResultStorage &storage) {
 	auto &slot = *storage.allocate<std::unique_ptr<Slot<T>>>(1);
 	xp_handle value;
 	if constexpr (Shared) {
@@ -1423,20 +1375,23 @@ xp_callback_handle own_callback_result(Holder object, const xp_type_info *type,
 	}
 
 	slot.reset(static_cast<Slot<T> *>(value.ptr));
-	return {value, true, [](xp_handle handle, xp_handle *out, xp_error **err) -> xp_status {
-			return guard(err, {}, [&] {
-				if (!out || !handle.type) {
-					throw Failure{XP_ERR_INVALID_ARGUMENT,
-						      "invalid callback handle result"};
-				}
+	return {
+	    value,
+	    true,
+	    [](xp_handle handle, xp_handle *out, xp_error **err) -> xp_status {
+		    return guard(err, {}, [&] {
+			    if (!out || !handle.type) {
+				    throw Failure{XP_ERR_INVALID_ARGUMENT, "invalid callback handle result"};
+			    }
 
-				if constexpr (Shared) {
-					*out = new_shared(take_shared<T>(handle, handle.type), handle.type);
-				} else {
-					*out = new_owned(take_unique<T>(handle, handle.type), handle.type);
-				}
-			});
-		},};
+			    if constexpr (Shared) {
+				    *out = new_shared(take_shared<T>(handle, handle.type), handle.type);
+			    } else {
+				    *out = new_owned(take_unique<T>(handle, handle.type), handle.type);
+			    }
+		    });
+	    },
+	};
 }
 
 template <class T> std::weak_ptr<T> take_weak(xp_handle h, const xp_type_info *expected) {
