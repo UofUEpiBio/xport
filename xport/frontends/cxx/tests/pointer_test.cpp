@@ -60,12 +60,19 @@ TEST_CASE("fill in missing pointer facts from rules and function bodies") {
 		const char *name, *parameter, *reason;
 	};
 
-	for (const Row &row : {Row{"p::conv_free", "x", "extent from rule modern/pointer-is-one-object"},
-			       {"p::conv_free", "x", "lifetime from rule modern/free-call-scoped"},
-			       {"p::Evidence::new", "p", "lifetime from evidence: the body stores it in a member"},
-			       {"p::Evidence::read", "p", "lifetime from rule modern/body-proves-call"},
-			       {"p::Evidence::captured", "p", "lifetime from evidence: lifetime_capture_by(this)"},
-			       {"p::nonnull_one", "x", "nullable from evidence: the nonnull attribute"}}) {
+	for (const Row &row :
+	     {Row{"p::conv_free", "x", "extent from rule modern/pointer-is-one-object"},
+	      {"p::conv_free", "x", "lifetime from rule modern/free-call-scoped"},
+	      {"p::Evidence::new", "p", "lifetime from evidence: the body stores it in a member"},
+	      {"p::Evidence::read", "p", "lifetime from rule modern/body-proves-call"},
+	      {"p::Evidence::keep_chosen", "p", "lifetime from evidence: the body stores it in a member"},
+	      {"p::Evidence::keep_element", "p", "lifetime from evidence: the body stores it in a member"},
+	      {"p::Evidence::keep_pointee", "p", "lifetime from evidence: the body stores it in a member"},
+	      {"p::Evidence::accumulate", "p", "lifetime from rule modern/body-proves-call"},
+	      {"p::Slot::fill", "p", "lifetime from rule modern/body-proves-call"},
+	      {"p::Slot::total", "values", "lifetime from rule modern/body-proves-call"},
+	      {"p::Evidence::captured", "p", "lifetime from evidence: lifetime_capture_by(this)"},
+	      {"p::nonnull_one", "x", "nullable from evidence: the nonnull attribute"}}) {
 		INFO(row.name);
 		CHECK_FOR(row.reason, contains(pointee(s, parameter(s, row.name, row.parameter).use).why, row.reason));
 	}
@@ -124,6 +131,7 @@ TEST_CASE("skip functions with missing or contradictory pointer facts") {
 	    {"p::Holder::hold", "missing pointer fact 'lifetime'"},
 	    {"p::Evidence::pass_on", "missing pointer fact 'lifetime'"},
 	    {"p::Evidence::unknown", "missing pointer fact 'lifetime'"},
+	    {"p::Evidence::pass_element", "missing pointer fact 'lifetime'"},
 	};
 
 	for (const Row &row : rows) {

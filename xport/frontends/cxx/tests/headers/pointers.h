@@ -37,6 +37,29 @@ public:
 	static void sink(const float *);
 	void captured(const float *p [[clang::lifetime_capture_by(this)]]);
 	void unknown(const float *x);
+	void keep_chosen(const float *p, bool yes) { kept_ = yes ? p : nullptr; }
+	void keep_element(const float *p) { kept_ = &p[0]; }
+	void keep_pointee(const float *p) { kept_ = &*p; }
+	void pass_element(const float *p) { sink(&p[0]); }
+	void accumulate(const float *p) { sum_ += p[0] > 0 ? *p : p[1]; }
+};
+
+class Slot {
+	float sum_ = 0;
+
+public:
+	void total(const std::vector<float> *values) {
+		for (float value : *values) {
+			sum_ += value;
+		}
+	}
+
+
+	void fill(float *p) {
+		*p = 0;
+		++*p;
+		p[1] += *p;
+	}
 };
 
 void nonnull_one(int *x __attribute__((nonnull)));

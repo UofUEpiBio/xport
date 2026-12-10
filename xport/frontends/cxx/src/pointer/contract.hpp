@@ -73,7 +73,7 @@ struct Evidence {
 	bool stored_into_member = false;  // a member takes it
 	bool stored_by_address = false;	  // a member refers or points to it
 	bool escapes = false;		  // where it goes is unknown
-	bool only_read = false;		  // every use is a dereference, subscript, comparison or null test
+	bool only_read = false;		  // no use keeps an address
 	bool nonnull = false;		  // _Nonnull, or the nonnull attribute
 	std::optional<Lifetime> captured; // capture_by: this or global
 };

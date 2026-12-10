@@ -433,6 +433,13 @@ class ParameterUses : public RecursiveASTVisitor<ParameterUses> {
 	ASTContext &context_;
 	const ParmVarDecl *param_;
 
+	struct Use {
+		const Expr *expr;
+		bool place; // an lvalue for the parameter's pointee or referent
+		bool through_pointee = false;
+		bool address_taken = false;
+	};
+
 public:
 	bool stored_into_member = false, stored_by_address = false, escapes = false;
 
@@ -448,85 +455,231 @@ public:
 			return true;
 		}
 
-		const Expr *child = ref;
-		for (;;) {
-			const auto parents = context_.getParents(*child);
-			if (parents.empty()) {
-				escapes = true;
-				return true;
-			}
-
-			const Stmt *parent = parents[0].get<Stmt>();
-			if (parent == nullptr) {
-				escapes = true; // a declaration initialised from it
-				return true;
-			}
-
-			if (isa<ImplicitCastExpr>(parent) || isa<ParenExpr>(parent) || isa<ExprWithCleanups>(parent)) {
-				if (const auto *cast = dyn_cast<ImplicitCastExpr>(parent);
-				    cast != nullptr && (cast->getCastKind() == CK_PointerToBoolean)) {
-					return true; // a null test
-				}
-
-				child = cast<Expr>(parent);
-				continue;
-			}
-
-			if (const auto *unary = dyn_cast<UnaryOperator>(parent)) {
-				if (unary->getOpcode() == UO_Deref || unary->getOpcode() == UO_LNot) {
-					return true;
-				}
-
-				if (unary->getOpcode() == UO_AddrOf) {
-					address_taken = true; // follow the address wherever it goes
-					child = unary;
-					continue;
-				}
-			} else if (const auto *subscript = dyn_cast<ArraySubscriptExpr>(parent)) {
-				if (subscript->getBase()->IgnoreParenImpCasts() == child->IgnoreParenImpCasts() ||
-				    subscript->getBase() == child) {
-					return true;
-				}
-			} else if (const auto *member = dyn_cast<MemberExpr>(parent)) {
-				if (member->isArrow()) {
-					return true;
-				}
-			} else if (isa<IfStmt>(parent) || isa<WhileStmt>(parent) || isa<ConditionalOperator>(parent)) {
-				return true;
-			} else if (const auto *binary = dyn_cast<BinaryOperator>(parent)) {
-				if (binary->isComparisonOp()) {
-					return true;
-				}
-
-				if (binary->getOpcode() == BO_Assign &&
-				    binary->getRHS()->IgnoreParenImpCasts() == child->IgnoreParenImpCasts()) {
-					(is_this_member(binary->getLHS()) ? stored_into_member : escapes) = true;
-					stored_by_address |= address_taken && is_this_member(binary->getLHS());
-					return true;
-				}
-			} else if (const auto *call = dyn_cast<CXXMemberCallExpr>(parent)) {
-				const CXXMethodDecl *method = call->getMethodDecl();
-				const Expr *object = call->getImplicitObjectArgument();
-				if (method != nullptr && object != nullptr && is_this_member(object) &&
-				    method->getIdentifier() != nullptr && sm_in_std(method) &&
-				    (method->getName() == "push_back" || method->getName() == "emplace_back" ||
-				     method->getName() == "insert" || method->getName() == "assign" ||
-				     method->getName() == "emplace")) {
-					stored_into_member = true;
-					stored_by_address |= address_taken;
-					return true;
-				}
-			}
-
-			escapes = true;
-			return true;
+		Use use{ref, param_->getType()->isReferenceType()};
+		while (follow(use)) {
 		}
+
+		return true;
 	}
 
 private:
-	bool address_taken = false;
-	bool sm_in_std(const CXXMethodDecl *method) const {
-		return context_.getSourceManager().isInSystemHeader(method->getLocation());
+	bool follow(Use &use) {
+		const auto parents = context_.getParents(*use.expr);
+		const Stmt *parent = parents.empty() ? nullptr : parents[0].get<Stmt>();
+		if (parent == nullptr) {
+			return use.place && copied_by_range_for(parents) ? false : lose();
+		}
+
+		if (discards(parent)) {
+			return false;
+		}
+
+		if (const auto *cast = dyn_cast<CastExpr>(parent)) {
+			return follow_cast(use, cast);
+		}
+
+		if (isa<ParenExpr>(parent) || isa<ExprWithCleanups>(parent)) {
+			use.expr = cast<Expr>(parent);
+			return true;
+		}
+
+		if (const auto *unary = dyn_cast<UnaryOperator>(parent)) {
+			return follow_unary(use, unary);
+		}
+
+		if (const auto *subscript = dyn_cast<ArraySubscriptExpr>(parent)) {
+			return subscript->getBase() == use.expr && dereference(use, subscript);
+		}
+
+		if (const auto *member = dyn_cast<MemberExpr>(parent)) {
+			return follow_member(use, member);
+		}
+
+		if (const auto *conditional = dyn_cast<ConditionalOperator>(parent)) {
+			if (conditional->getCond() == use.expr) {
+				return false;
+			}
+
+			use.expr = conditional;
+			return true;
+		}
+
+		if (const auto *binary = dyn_cast<BinaryOperator>(parent)) {
+			return follow_binary(use, binary);
+		}
+
+		if (const auto *construct = dyn_cast<CXXConstructExpr>(parent)) {
+			const CXXConstructorDecl *ctor = construct->getConstructor();
+			return use.place && ctor->isCopyOrMoveConstructor() ? false : lose();
+		}
+
+		if (const auto *call = dyn_cast<CallExpr>(parent)) {
+			return follow_call(use, call);
+		}
+
+		return lose();
+	}
+
+	bool copied_by_range_for(const DynTypedNodeList &parents) const {
+		const auto *range = parents.empty() ? nullptr : parents[0].get<VarDecl>();
+		if (range == nullptr || !range->isImplicit()) {
+			return false;
+		}
+
+		const auto declarations = context_.getParents(*range);
+		const auto *declaration = declarations.empty() ? nullptr : declarations[0].get<DeclStmt>();
+		if (declaration == nullptr) {
+			return false;
+		}
+
+		const auto loops = context_.getParents(*declaration);
+		const auto *loop = loops.empty() ? nullptr : loops[0].get<CXXForRangeStmt>();
+		return loop != nullptr && loop->getRangeStmt() == declaration &&
+		       !loop->getLoopVariable()->getType()->isReferenceType();
+	}
+
+	bool lose() {
+		escapes = true;
+		return false;
+	}
+
+	static bool discards(const Stmt *parent) {
+		return isa<CompoundStmt>(parent) || isa<IfStmt>(parent) || isa<WhileStmt>(parent) ||
+		       isa<DoStmt>(parent) || isa<ForStmt>(parent) || isa<SwitchStmt>(parent) ||
+		       isa<SwitchCase>(parent) || isa<UnaryExprOrTypeTraitExpr>(parent);
+	}
+
+	static bool dereference(Use &use, const Expr *result) {
+		use.expr = result;
+		use.place = true;
+		use.through_pointee = true;
+		return true;
+	}
+
+	bool follow_cast(Use &use, const CastExpr *cast) {
+		const CastKind kind = cast->getCastKind();
+		if (kind == CK_PointerToBoolean || kind == CK_ToVoid || (kind == CK_LValueToRValue && use.place)) {
+			return false;
+		}
+
+		if (!isa<ImplicitCastExpr>(cast) && kind != CK_NoOp) {
+			return lose();
+		}
+
+		use.place &= kind != CK_ArrayToPointerDecay;
+		use.expr = cast;
+		return true;
+	}
+
+	bool follow_unary(Use &use, const UnaryOperator *unary) {
+		switch (unary->getOpcode()) {
+		case UO_Deref:
+			return dereference(use, unary);
+		case UO_AddrOf:
+			use.address_taken |= !use.through_pointee;
+			use.place = false;
+			use.expr = unary;
+			return true;
+		case UO_LNot:
+			return false;
+		default:
+			break;
+		}
+
+		if (!use.place || !unary->isIncrementDecrementOp()) {
+			return lose();
+		}
+
+		use.expr = unary;
+		return unary->isPrefix();
+	}
+
+	bool follow_member(Use &use, const MemberExpr *member) {
+		if (!isa<FieldDecl>(member->getMemberDecl())) {
+			// A method is assumed not to hand out the object it was called on through a pointer.
+			return use.through_pointee || member->isArrow() ? false : lose();
+		}
+
+		if (member->isArrow()) {
+			return dereference(use, member);
+		}
+
+		if (!use.place) {
+			return lose();
+		}
+
+		use.expr = member;
+		return true;
+	}
+
+	bool follow_binary(Use &use, const BinaryOperator *binary) {
+		if (binary->isComparisonOp()) {
+			return false;
+		}
+
+		if (binary->isAssignmentOp() && binary->getLHS() == use.expr && use.place) {
+			use.expr = binary;
+			return true;
+		}
+
+		if (binary->getOpcode() != BO_Assign || use.place ||
+		    binary->getRHS()->IgnoreParenImpCasts() != use.expr->IgnoreParenImpCasts()) {
+			return lose();
+		}
+
+		if (!is_this_member(binary->getLHS())) {
+			return lose();
+		}
+
+		stored_into_member = true;
+		stored_by_address |= use.address_taken;
+		return false;
+	}
+
+	bool follow_call(Use &use, const CallExpr *call) {
+		const auto *method = dyn_cast_or_null<CXXMethodDecl>(call->getDirectCallee());
+		if (method == nullptr) {
+			return lose();
+		}
+
+		const bool assigns = method->isCopyAssignmentOperator() || method->isMoveAssignmentOperator();
+		if (const auto *op = dyn_cast<CXXOperatorCallExpr>(call)) {
+			if (op->getNumArgs() > 0 && op->getArg(0) == use.expr) {
+				if (assigns) {
+					use.expr = op;
+					return true;
+				}
+
+				return use.through_pointee ? false : lose();
+			}
+
+			return use.place && assigns ? false : lose();
+		}
+
+		return follow_method_argument(use, call, method);
+	}
+
+	bool follow_method_argument(const Use &use, const CallExpr *call, const CXXMethodDecl *method) {
+		const auto *member_call = dyn_cast<CXXMemberCallExpr>(call);
+		const Expr *object = member_call != nullptr ? member_call->getImplicitObjectArgument() : nullptr;
+		if (object == nullptr || !is_this_member(object) || method->getIdentifier() == nullptr ||
+		    !context_.getSourceManager().isInSystemHeader(method->getLocation())) {
+			return lose();
+		}
+
+		const llvm::StringRef name = method->getName();
+		const bool copies = name == "push_back" || name == "insert" || name == "assign";
+		if (use.place) {
+			return copies ? false : lose();
+		}
+
+		if (!copies && name != "emplace_back" && name != "emplace") {
+			return lose();
+		}
+
+		stored_into_member = true;
+		stored_by_address |= use.address_taken;
+		return false;
 	}
 };
 
