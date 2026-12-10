@@ -49,7 +49,7 @@ target_include_directories(xport_ast SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG
 separate_arguments(LLVM_DEFS UNIX_COMMAND "${LLVM_DEFINITIONS}")
 target_compile_definitions(xport_ast PRIVATE ${LLVM_DEFS}
   XPORT_LLVM_PREFIX="${LLVM_PREFIX}" XPORT_RESOURCE_DIR="${XPORT_RESOURCE_DIR}")
-target_link_libraries(xport_ast PUBLIC clang-cpp LLVM)
+target_link_libraries(xport_ast PUBLIC xport_core clang-cpp LLVM)
 
 # LLVM is built without RTTI by default.
 if(NOT LLVM_ENABLE_RTTI)
