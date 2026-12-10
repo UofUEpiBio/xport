@@ -1,4 +1,3 @@
-LLVM ?= $(shell brew --prefix llvm)
 ROOT := $(abspath ..)
 XPORT ?= $(ROOT)/_build/default/xport/bin/xport.exe
 XPORT_CXX ?= $(ROOT)/_build/cxx/xport-frontend-cxx

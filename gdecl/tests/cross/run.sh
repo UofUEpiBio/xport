@@ -2,7 +2,8 @@
 set -eu
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 here=$root/gdecl/tests/cross
-llvm=${LLVM:-$(brew --prefix llvm@21)}
+llvm=$("$root/scripts/llvm_prefix.sh")
+sdk=${SDKROOT:-$(xcrun --show-sdk-path 2> /dev/null || true)}
 build=$root/_build/gdecl-cxx
 gen=$root/_build/default/gdecl/tests/cross
 cd "$root"
@@ -23,7 +24,7 @@ cbor_build=$build/_deps/libcbor-build
 
 for f in write_toy write_trees read_back; do
 	"$llvm/bin/clang++" -std=c++23 -fsyntax-only -fno-exceptions -Wall -Wextra -Werror -Wmissing-field-initializers \
-		-nostdinc++ -isystem "$llvm/include/c++/v1" -isysroot "$(xcrun --show-sdk-path)" \
+		-nostdinc++ -isystem "$llvm/include/c++/v1" ${sdk:+-isysroot "$sdk"} \
 		-I "$gen" -I "$root/gdecl/runtime/cxx" -I "$cbor_src" -I "$cbor_build" -I "$cbor_build/src" "$here/$f.cpp"
 done
 echo "ok: gdecl cxx writer and reader"

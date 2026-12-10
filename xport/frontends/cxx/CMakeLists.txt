@@ -64,17 +64,17 @@ FetchContent_Declare(cli11
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(cli11)
 
+# Homebrew keeps LLVM's libc++ apart from the system's; other installs have no such directory.
+if(EXISTS ${LLVM_PREFIX}/lib/c++)
+  link_directories(${LLVM_PREFIX}/lib/c++)
+endif()
+
 add_executable(xport-frontend-cxx src/main.cpp)
 target_link_libraries(xport-frontend-cxx PRIVATE xport_ast xport_core CLI11::CLI11)
 if(NOT LLVM_ENABLE_RTTI)
   target_compile_options(xport-frontend-cxx PRIVATE -fno-rtti)
 endif()
 
-# TODO
-target_link_directories(xport-frontend-cxx PRIVATE ${LLVM_PREFIX}/lib/c++)
-
 add_executable(xport-frontend-cxx-tests tests/unit.cpp tests/contract_properties.cpp)
 target_link_libraries(xport-frontend-cxx-tests PRIVATE xport_core)
-# Hashing strings needs Homebrew LLVM's libc++, like the frontend itself.
-target_link_directories(xport-frontend-cxx-tests PRIVATE ${LLVM_PREFIX}/lib/c++)
 target_compile_options(xport-frontend-cxx-tests PRIVATE -Wall -Wextra -Werror)

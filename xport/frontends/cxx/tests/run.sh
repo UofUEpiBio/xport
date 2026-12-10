@@ -316,7 +316,7 @@ fi
 # The runtime headers come from the driver's archive; here they are taken from the source tree.
 abi=$here/../../../abi
 runtime=$here/../runtime
-llvm=${LLVM:-$(brew --prefix llvm@21)}
+llvm=$("$here/../../../../scripts/llvm_prefix.sh")
 sdk=${SDKROOT:-$(xcrun --show-sdk-path 2> /dev/null || true)}
 cxx() { # cxx DIR PROVIDERDIR FLAGS...
 	dir=$1 provider=$2

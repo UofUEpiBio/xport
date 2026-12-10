@@ -1,4 +1,4 @@
-LLVM ?= $(shell brew --prefix llvm@21)
+LLVM ?= $(shell scripts/llvm_prefix.sh)
 CLANG_FORMAT ?= $(LLVM)/bin/clang-format
 CXX_BUILD := _build/cxx
 
@@ -6,6 +6,7 @@ CXX_BUILD := _build/cxx
 default: test
 
 build:
+	@test -d "$(LLVM)"
 	dune build
 	cmake -S xport/frontends/cxx -B $(CXX_BUILD) -G Ninja -DCMAKE_PREFIX_PATH=$(LLVM) \
 		-DCMAKE_C_COMPILER=$(LLVM)/bin/clang -DCMAKE_CXX_COMPILER=$(LLVM)/bin/clang++ \
