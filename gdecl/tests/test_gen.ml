@@ -24,3 +24,14 @@ let%expect_test "OCaml name clashes" =
     ok
     |}]
 ;;
+
+let%expect_test "C++ name clashes" =
+  let cxx = Gdecl_backend_cxx.Gen.generate in
+  try_gen cxx "schema T\nnode Builder = { a : Int }\nroot Builder";
+  try_gen cxx "schema T\nnode R = { a : Int }\nroot R";
+  [%expect
+    {|
+    2:1: the name Builder is reserved by the C++ generator
+    ok
+    |}]
+;;
