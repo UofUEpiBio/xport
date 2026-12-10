@@ -21,9 +21,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-21 llvm-21-dev libclang-21-dev libclang-cpp21-dev ninja-build
 
+      - uses: actions/cache@v4
+        with:
+          path: _opam
+          key: opam-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/build.yml') }}
+
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: "5.4.1"
+          cache: false
 
       - name: Install OCaml dependencies
         run: >
