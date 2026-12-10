@@ -93,14 +93,15 @@ void tally(const contracts::Schema &schema, const std::vector<S> &sites, MakeSit
 void check_names_and_liveness(const char *client, const contracts::Schema &schema, const Tally &tally) {
 	std::set<std::string> names;
 	for (const contracts::ConstraintDef &constraint : schema.constraints) {
-		check(!constraint.name.empty(), std::string(client) + ": a constraint has no name");
-		check(names.insert(constraint.name).second,
-		      std::string(client) + ": constraint name repeats: " + constraint.name);
+		CHECK_FOR(std::string(client) + ": a constraint has no name", !constraint.name.empty());
+		CHECK_FOR(std::string(client) + ": constraint name repeats: " + constraint.name,
+			  names.insert(constraint.name).second);
 		const auto fired = tally.fired.find(constraint.name);
 		const auto passed = tally.passed.find(constraint.name);
-		check(fired != tally.fired.end(), std::string(client) + ": constraint never fires: " + constraint.name);
-		check(passed != tally.passed.end(),
-		      std::string(client) + ": constraint never passes: " + constraint.name);
+		CHECK_FOR(std::string(client) + ": constraint never fires: " + constraint.name,
+			  fired != tally.fired.end());
+		CHECK_FOR(std::string(client) + ": constraint never passes: " + constraint.name,
+			  passed != tally.passed.end());
 	}
 }
 
@@ -286,13 +287,16 @@ void check_agreement(const char *client, const std::vector<S> &sites, Resolve re
 		}
 	}
 
-	check(contradictions == 0, std::string(client) + ": the conventions contradict a constraint at " +
-				       std::to_string(contradictions) + " sites, e.g. " + first);
+	CHECK_FOR(std::string(client) + ": the conventions contradict a constraint at " +
+		      std::to_string(contradictions) + " sites, e.g. " + first,
+		  contradictions == 0);
 }
 
 } // namespace
 
-void contract_property_checks() {
+TEST_SUITE_BEGIN("unit");
+
+TEST_CASE("built-in rules don't break constraints, and every constraint can pass and fail") {
 	const auto direction_sites_all = direction_sites();
 	const auto consume_sites_all = consume_sites();
 	const auto ownership_sites_all = ownership_sites();
@@ -328,7 +332,7 @@ void contract_property_checks() {
 	auto consume = ConsumeResolver::make({}, {});
 	auto ownership = OwnershipResolver::make({});
 	auto pointer = PointerContractResolver::make({});
-	check(direction && consume && ownership && pointer, "the conventions load");
+	CHECK_FOR("the conventions load", direction && consume && ownership && pointer);
 	if (!(direction && consume && ownership && pointer)) {
 		return;
 	}

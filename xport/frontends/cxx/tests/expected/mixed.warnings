@@ -1,3 +1,0 @@
-xport-frontend-cxx: warning: mixed.h:15: skipped lib::first: result: 'char' is a character type, which is text and not a number (use int8_t or uint8_t)
-xport-frontend-cxx: warning: mixed.h:16: skipped lib::big: result: 'long double' is not supported (its width differs between platforms)
-xport-frontend-cxx: warning: mixed.h:29: skipped lib::twice: function template

@@ -1,2 +1,0 @@
-xport-frontend-cxx: warning: infer.h:24: t::ret_const_ref: returns a borrowed handle with no known lifetime; the handle keeps no owner alive
-xport-frontend-cxx: warning: infer.h:25: t::ret_ptr: returns a borrowed handle with no known lifetime; the handle keeps no owner alive

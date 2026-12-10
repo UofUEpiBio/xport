@@ -64,7 +64,7 @@ FetchContent_Declare(cli11
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(cli11)
 
-# Homebrew keeps LLVM's libc++ apart from the system's; other installs have no such directory.
+# only brew puts libc++ here
 if(EXISTS ${LLVM_PREFIX}/lib/c++)
   link_directories(${LLVM_PREFIX}/lib/c++)
 endif()
@@ -75,6 +75,7 @@ if(NOT LLVM_ENABLE_RTTI)
   target_compile_options(xport-frontend-cxx PRIVATE -fno-rtti)
 endif()
 
-add_executable(xport-frontend-cxx-tests tests/unit.cpp tests/contract_properties.cpp)
-target_link_libraries(xport-frontend-cxx-tests PRIVATE xport_core)
-target_compile_options(xport-frontend-cxx-tests PRIVATE -Wall -Wextra -Werror)
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()

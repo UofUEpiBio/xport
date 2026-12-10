@@ -2,7 +2,6 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -88,9 +87,7 @@ int main(int argc, char **argv) {
 		configured->allow_partial = options.allow_partial;
 		options = std::move(*configured);
 	} else {
-		options.input = std::filesystem::absolute(options.input).string();
-		options.include_roots = {std::filesystem::path(options.input).parent_path().string()};
-		options.exclude_namespaces = {"detail", "internal"};
+		xport::apply_header_defaults(options);
 		if (separator != argv + argc) {
 			options.flags.assign(separator + 1, argv + argc);
 		}

@@ -49,6 +49,8 @@ struct Options {
 	std::vector<std::string> callback_facts;  // DECLARATION#PARAMETER[#PATH]=invocation:...
 };
 
+void apply_header_defaults(Options &options);
+
 std::expected<Options, std::string> options_from_config(std::string_view cbor);
 
 } // namespace xport

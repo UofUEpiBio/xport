@@ -1,6 +1,7 @@
 #include "config/options.hpp"
 
 #include <cstdlib>
+#include <filesystem>
 
 #include "config.hpp"
 
@@ -145,6 +146,12 @@ std::expected<Options, std::string> options_from_config(std::string_view cbor) {
 	}
 
 	return o;
+}
+
+void apply_header_defaults(Options &options) {
+	options.input = std::filesystem::absolute(options.input).string();
+	options.include_roots = {std::filesystem::path(options.input).parent_path().string()};
+	options.exclude_namespaces = {"detail", "internal"};
 }
 
 } // namespace xport
