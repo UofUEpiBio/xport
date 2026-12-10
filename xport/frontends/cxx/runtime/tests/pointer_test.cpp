@@ -157,12 +157,7 @@ static void the_other_order_and_unpinned_handles_are_ordinary() {
 static void borrowed_and_null_handles() {
 	Thing local(1);
 	xp_handle borrowed = xport::new_borrowed(&local, &thing_type);
-	check(fails_with(XP_ERR_INVALID_ARGUMENT,
-			 [] {
-				 Thing t(2);
-				 xp_handle h = xport::new_borrowed(&t, &thing_type);
-				 xport::pin<Thing>(h, &thing_type).keep_alive();
-			 }),
+	check(fails_with(XP_ERR_INVALID_ARGUMENT, [&] { xport::pin<Thing>(borrowed, &thing_type).keep_alive(); }),
 	      "a borrowed handle of unknown origin cannot be kept by another object");
 
 	xport::release_handle<Thing>(borrowed, &thing_type);

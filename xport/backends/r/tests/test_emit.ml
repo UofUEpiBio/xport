@@ -761,8 +761,8 @@ let%test_unit
   ignore
     (run_capture
        (Printf.sprintf
-          "cc -std=c99 -Wall -Wextra -Wno-unknown-warning-option -Wno-cast-function-type-mismatch \
-           -Werror -fsyntax-only %s -I%s -I%s -I%s %s 2>&1"
+          "cc -std=c99 -Wall -Wextra -Wno-cast-function-type -Werror -fsyntax-only %s -I%s -I%s \
+           -I%s %s 2>&1"
           r_flags
           abi
           runtime
