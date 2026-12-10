@@ -4,7 +4,7 @@
 
 Right now it reads C++ and generates R bindings. It is intended primarily for [epiworld](https://github.com/UofUEpiBio/epiworld).
 
-This project is not currently in a state where it is usable by people outside our organization and as such no build or run instructions are provided at this time.
+This project is not currently in a state where it is usable by people outside our organization and as such no build or run instructions are provided at this time. The basic [workflow files](https://github.com/UofUEpiBio/xport/blob/main/.github/workflows/build.yml) may of some interest, though.
 
 ## License
 
