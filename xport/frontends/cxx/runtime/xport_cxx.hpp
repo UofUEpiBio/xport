@@ -1155,16 +1155,16 @@ bool try_upcast(xp_handle h, const xp_type_info *actual, bool writable, bool tra
 	if constexpr (std::is_convertible_v<Derived *, Base *> && !std::is_same_v<Derived, Base>) {
 		if (h.type == actual) {
 			auto from = pin<Derived>(h, actual, writable, track);
-			out = {std::move(from.hold),
-			       std::move(from.source),
-			       static_cast<Base *>(from.ptr),
-			       from.writable,
-			       from.retained,
-			       from.pinned,
-			       from.slot,
-			       from.pin_slot,
-			       from.root,
-			       from.borrowed};
+			out.hold = std::move(from.hold);
+			out.source = std::move(from.source);
+			out.retained = from.retained;
+			out.pinned = from.pinned;
+			out.pin_slot = from.pin_slot;
+			out.root = std::move(from.root);
+			out.ptr = static_cast<Base *>(from.ptr);
+			out.writable = from.writable;
+			out.borrowed = from.borrowed;
+			out.slot = from.slot;
 
 			return true;
 		}

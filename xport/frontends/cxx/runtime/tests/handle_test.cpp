@@ -23,6 +23,10 @@ struct Counter {
 
 struct Gadget {};
 
+struct Tally : Counter {
+	using Counter::Counter;
+};
+
 struct MoveOnly {
 	std::unique_ptr<int> p = std::make_unique<int>(5);
 };
@@ -30,6 +34,7 @@ struct MoveOnly {
 static const xp_type_info counter_type = {"Counter", 1, 0, nullptr};
 static const xp_type_info gadget_type = {"Gadget", 2, 0, nullptr};
 static const xp_type_info move_only_type = {"MoveOnly", 3, 0, nullptr};
+static const xp_type_info tally_type = {"Tally", 4, 0, nullptr};
 
 template <class Body> static xp_status failure_of(Body &&body) {
 	xp_error *err = nullptr;
@@ -120,6 +125,14 @@ int main() {
 		check(view.len == 5 && std::string(view.data, view.len) == "hello" && release.fn != nullptr, "a view");
 		release.fn(release.ctx);
 		check(xport::view_of(xp_str{nullptr, 0}).empty(), "an empty string may have a null pointer");
+	}
+
+	{
+		xp_handle h = xport::new_owned(std::make_unique<Tally>(6), &tally_type);
+		xport::Pin<Counter> base;
+		check(xport::try_upcast<Counter, Tally>(h, &tally_type, true, false, base) && base->value == 6,
+		      "a derived handle pins as its base");
+		xport::release_handle<Tally>(h, &tally_type);
 	}
 
 	if (failures == 0) {
