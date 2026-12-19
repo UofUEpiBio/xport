@@ -1,0 +1,247 @@
+[library]
+name = "epiworld"
+
+[input]
+header = "epiworld.hpp"
+exclude_namespaces = ["detail", "internal", "epiassert_detail"]
+
+[frontend.cxx]
+# Output tables are self-contained column data and can cross the ABI by value.
+value_types = ["epiworld::OutputTable"]
+pointer_facts = [
+    "epiworld::ContactLayer::trace#sources=extent:param:n,lifetime:call",
+    "epiworld::NeighborsView::new#model=lifetime:object",
+    "epiworld::Transition::sampler#return#result=parent:arg1",
+    "epiworld::TransitionRef::sampler#f#result=parent:arg1",
+    "epiworld::roulette#m=lifetime:call",
+    "epiworld::Model::register_sampled_contacts#infectious_ids=extent:param:n,lifetime:call",
+    "epiworld::AgentIdsView::new#first_=extent:param:n_,lifetime:object",
+    "epiworld::SampledContactsView::new#first_=extent:param:n_,lifetime:object",
+    "epiworld::ContactLayer::sample#exclude=lifetime:call",
+    "epiworld::layer::Network::sample#exclude=lifetime:call",
+    "epiworld::layer::Mixing::sample#exclude=lifetime:call",
+    "epiworld::Bubbles::compute_partition#model=lifetime:call",
+    "epiworld::Bubbles::reset#model=lifetime:call",
+    "epiworld::Bubbles::call#model=lifetime:call",
+    "epiworld::LFMCMCNumeric::get_simulated_data#return=writable:false",
+    "epiworld::Model::sample_virus#agent=lifetime:call",
+    "epiworld::Model::sample_virus#contacts=extent:param:n,lifetime:call",
+    "epiworld::Model::sample_virus#layer=lifetime:call",
+    # These operations borrow the model for a single invocation.
+    "epiworld::GlobalEvent::call#m=lifetime:call",
+    "epiworld::Virus::mutate#model=lifetime:call",
+    "epiworld::Tool::get_susceptibility_reduction#model=lifetime:call",
+    "epiworld::Tool::get_transmission_reduction#model=lifetime:call",
+    "epiworld::Tool::get_recovery_enhancer#model=lifetime:call",
+    "epiworld::Tool::get_death_reduction#model=lifetime:call",
+    "epiworld::ToolVaccine::get_susceptibility_reduction#model=lifetime:call",
+    "epiworld::BubbleTool::get_susceptibility_reduction#model=lifetime:call",
+]
+pointer_rules = [
+    "epiworld/database-output: in_namespace('epiworld::DataBase') and param.direction == 'in' and param.form == 'pointer' and param.pointee == 'collection' and not param.const => extent:one,lifetime:call",
+    "epiworld/user-data-output: declaration == 'epiworld::UserData::get_all' and param.direction == 'in' and param.form == 'pointer' and param.pointee == 'collection' => extent:one,lifetime:call",
+]
+
+[[rule]]
+select = "epiworld::*::clone"
+set = { rename = "clone_native" }
+
+# These templates are implementation helpers.
+[[rule]]
+select = "epiworld::vecHasher"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::epi_append"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::IN"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::model_cast"
+set = { ignore = true }
+
+# Scratch storage used by the native model's inner loop.
+[[rule]]
+select = "epiworld::Model::array_virus_tmp"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::Model::get_agent_carrier"
+set = { ignore = true }
+
+# C++ iterator endpoints can be one-past-the-end. R uses the indexed view API.
+[[rule]]
+select = "epiworld::AgentIdsView::begin"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::AgentIdsView::end"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::SampledContactsView::begin"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::SampledContactsView::end"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::NeighborsView::ids"
+set = { ignore = true }
+
+# C++ iteration for AgentsSample is represented by its existing at() and size().
+[[rule]]
+select = "epiworld::AgentsSample::begin"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::AgentsSample::end"
+set = { ignore = true }
+
+# The engine reads this byte cache directly. Layer clients use excludes().
+[[rule]]
+select = "epiworld::ContactLayer::own_exclusions"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::Model::set_rand_engine"
+set = { "dir.eng" = "in", "nullable.eng" = false }
+
+[[rule]]
+select = "epiworld::Event::new"
+set = { "dir.virus_" = "in", "dir.tool_" = "in" }
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::read_yaml<double>"
+name = "read_yaml"
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::assign::labels<size_t>"
+name = "labels_size"
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::roulette<double>"
+name = "roulette_values"
+
+[[instantiate]]
+template = "epiworld::LFMCMC<std::vector<double>>"
+name = "LFMCMCNumeric"
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::proposal_fun_normal<std::vector<double>>"
+name = "proposal_fun_normal"
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::make_proposal_norm_reflective<std::vector<double>>"
+name = "make_proposal_norm_reflective"
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::proposal_fun_unif<std::vector<double>>"
+name = "proposal_fun_unif"
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::kernel_fun_uniform<std::vector<double>>"
+name = "kernel_fun_uniform"
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::kernel_fun_gaussian<std::vector<double>>"
+name = "kernel_fun_gaussian"
+
+
+[[rule]]
+select = "epiworld::LFMCMCNumeric::set_rand_engine"
+set = { "dir.eng" = "in", "nullable.eng" = false }
+
+
+# Model owns populations, fixed size.
+[[rule]]
+select = "epiworld::Model::get_agents"
+set = { parent = "self" }
+
+
+[[rule]]
+select = "epiworld::Model::get_network_layers_shared"
+set = { parent = "self" }
+
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::Model::add_layer<epiworld::layer::Network>"
+name = "add_network_layer"
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::Model::add_layer<epiworld::layer::Mixing>"
+name = "add_mixing_layer"
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::Model::add_layer<epiworld::ContactLayer>"
+name = "add_contact_layer"
+
+[[rule]]
+select = "epiworld::Model::add_*_layer"
+set = { rename = "add_layer", "nullable.layer" = false }
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::ContactLayer::open_days<std::function<void(int,int)>>"
+name = "open_days"
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::Queue::for_each_nonzero<const std::function<void(size_t)>&>"
+name = "for_each_nonzero"
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::ParamRef::id<epiworld::Model>"
+name = "id"
+
+[[instantiate]]
+kind = "function"
+template = "epiworld::ParamRef::operator()<epiworld::Model>"
+name = "call"
+
+# Native utilities with equivalent checked bindings for their operations.
+[[rule]]
+select = "epiworld::layer::Network::pull"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::Model::get_layer_as"
+set = { ignore = true }
+
+# Declared by the header but never defined, so binding them fails at load time.
+[[rule]]
+select = "epiworld::Model::clear_state_set"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::DataBase::get_nexposed"
+set = { ignore = true }
+
+# Assertions are internal C++
+[[rule]]
+select = "epiworld::EpiAssert"
+set = { ignore = true }
+
+[[rule]]
+select = "epiworld::epimodels::register_models"
+set = { parent = "registry" }
+
+[[rule]]
+select = "epiworld::Bubbles::get_from"
+set = { parent = "model" }
