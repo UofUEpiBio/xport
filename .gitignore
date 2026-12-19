@@ -1,5 +1,8 @@
 _build/
 _opam/
+.cache/
+.private/
+sandbox/out
 *.install
 .DS_Store
 sandbox/out/
