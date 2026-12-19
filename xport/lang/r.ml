@@ -128,6 +128,14 @@ let rec lines ~width depth e : string list =
           args
       in
       (head :: List.concat rendered) @ [ ")" ])
+  | Call (f, args) ->
+    let callee = lines ~width depth f in
+    let last = List.length callee - 1 in
+    List.mapi
+      (fun i l ->
+         let l = if i = 0 then "(" ^ l else l in
+         if i = last then l ^ ")(" ^ String.concat ", " (List.map flat_arg args) ^ ")" else l)
+      callee
   | Dollar (e, field) ->
     (match lines ~width depth e with
      | [ single ] -> [ single ^ "$" ^ name field ]
@@ -169,7 +177,7 @@ let rec lines ~width depth e : string list =
     (match lines ~width depth a with
      | first :: rest -> (op ^ first) :: rest
      | [] -> [ op ])
-  | Call _ | Id _ | Str _ | Int _ | Lit _ | Raw _ -> [ flat e ]
+  | Id _ | Str _ | Int _ | Lit _ | Raw _ -> [ flat e ]
 ;;
 
 let print ?(width = 100) e = String.concat "\n" (lines ~width 0 e)
