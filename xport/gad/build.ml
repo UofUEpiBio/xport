@@ -36,7 +36,7 @@ let param ?(access = by_value) ?(dir = In) ?invocation name ty =
 type fn =
   { name : string
   ; scope : string list
-  ; shim_symbol : string
+  ; export_symbol : string
   ; params : param list
   ; ret : ty
   ; ret_access : access
@@ -46,7 +46,7 @@ type fn =
 let fn ?(scope = []) ?(ret = Unit) ?(throws = []) name params =
   { name
   ; scope
-  ; shim_symbol = "s_" ^ String.concat "_" (scope @ [ name ])
+  ; export_symbol = "s_" ^ String.concat "_" (scope @ [ name ])
   ; params
   ; ret
   ; ret_access = by_value
@@ -182,7 +182,7 @@ let api ~library ?(classes = []) functions =
       h
       { name = f.name
       ; scope = f.scope
-      ; shim_symbol = f.shim_symbol
+      ; export_symbol = f.export_symbol
       ; kind
       ; params =
           List.map
@@ -215,13 +215,16 @@ let api ~library ?(classes = []) functions =
            define_fn
              ~kind:(kind me)
              ~self:(self writable)
-             { f with scope = c.cscope @ [ c.cname ]; shim_symbol = sym (prefix ^ f.name) }
+             { f with scope = c.cscope @ [ c.cname ]; export_symbol = sym (prefix ^ f.name) }
          in
          let release =
            define_fn
              ~kind:(Dtor me)
              ~self:(self true)
-             { (fn "release" []) with scope = c.cscope @ [ c.cname ]; shim_symbol = sym "release" }
+             { (fn "release" []) with
+               scope = c.cscope @ [ c.cname ]
+             ; export_symbol = sym "release"
+             }
          in
          let ctors =
            List.map
@@ -233,7 +236,7 @@ let api ~library ?(classes = []) functions =
                     scope = c.cscope @ [ c.cname ]
                   ; ret = Handle c.cname
                   ; ret_access = { own = Owned; writable = true; nullable = false }
-                  ; shim_symbol = sym f.name
+                  ; export_symbol = sym f.name
                   })
              c.ctors
          in
@@ -271,7 +274,7 @@ let api ~library ?(classes = []) functions =
     b
     root
     { library
-    ; shim_header = "xp_" ^ library ^ ".h"
+    ; export_header = "xp_" ^ library ^ ".h"
     ; types = List.rev !type_order
     ; enums = List.rev !enum_order
     ; structs = List.rev !struct_order

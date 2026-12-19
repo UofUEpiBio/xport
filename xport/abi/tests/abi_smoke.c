@@ -104,17 +104,18 @@ main(void)
 		return 1;
 	}
 
-	xp_error *e = xp_error_new(XP_ERR_EXCEPTION, "boom", "std::runtime_error");
+	xp_error *e = xp_error_new(XP_ERR_EXCEPTION, "boom", "std::runtime_error", "x");
 	if (e == NULL || e->kind != XP_ERR_EXCEPTION || strcmp(e->message, "boom") != 0 ||
-	    strcmp(e->type_name, "std::runtime_error") != 0) {
+	    strcmp(e->type_name, "std::runtime_error") != 0 || strcmp(e->subject, "x") != 0) {
 		fprintf(stderr, "xp_error_new broken\n");
 		return 1;
 	}
 
 	xp_error_free(e);
 	xp_error_free(NULL);
-	e = xp_error_new(XP_ERR_UNSUPPORTED, NULL, NULL);
-	if (e == NULL || e->message[0] != '\0' || e->type_name[0] != '\0') {
+	e = xp_error_new(XP_ERR_UNSUPPORTED, NULL, NULL, NULL);
+	if (e == NULL || e->message[0] != '\0' || e->type_name[0] != '\0' ||
+	    e->subject[0] != '\0') {
 		fprintf(stderr, "null message must become empty\n");
 		return 1;
 	}

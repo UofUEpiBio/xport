@@ -20,7 +20,9 @@ typedef enum xp_error_kind {
 	XP_ERR_INVALID_ARGUMENT = 2,
 	XP_ERR_NULL_DEREF = 3,
 	XP_ERR_WRONG_TYPE = 4, /* a handle of the wrong class */
-	XP_ERR_UNSUPPORTED = 5
+	XP_ERR_UNSUPPORTED = 5,
+	XP_ERR_CONSTRAINT = 6,	     /* an argument broke a constraint of the API contract */
+	XP_ERR_RESULT_CONSTRAINT = 7 /* a result broke one */
 } xp_error_kind;
 
 typedef int32_t xp_status;
@@ -29,6 +31,7 @@ typedef struct xp_error {
 	xp_error_kind kind;
 	char *message;
 	char *type_name; /* owned: provider exception type, or "" */
+	char *subject;	 /* owned: the parameter an error is about, "result" for the return value, or "" */
 } xp_error;
 
 static inline char *xp_dup_cstr(const char *s) {
@@ -41,7 +44,8 @@ static inline char *xp_dup_cstr(const char *s) {
 	return p;
 }
 
-static inline xp_error *xp_error_new(xp_error_kind kind, const char *message, const char *type_name) {
+static inline xp_error *xp_error_new(xp_error_kind kind, const char *message, const char *type_name,
+				     const char *subject) {
 	xp_error *e = (xp_error *)malloc(sizeof(*e));
 	if (e == NULL) {
 		return NULL;
@@ -50,6 +54,7 @@ static inline xp_error *xp_error_new(xp_error_kind kind, const char *message, co
 	e->kind = kind;
 	e->message = xp_dup_cstr(message != NULL ? message : "");
 	e->type_name = xp_dup_cstr(type_name != NULL ? type_name : "");
+	e->subject = xp_dup_cstr(subject != NULL ? subject : "");
 	return e;
 }
 
@@ -57,6 +62,7 @@ static inline void xp_error_free(xp_error *e) {
 	if (e != NULL) {
 		free(e->message);
 		free(e->type_name);
+		free(e->subject);
 		free(e);
 	}
 }

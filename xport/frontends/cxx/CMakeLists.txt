@@ -22,7 +22,7 @@ list(GET RESOURCE_DIRS 0 XPORT_RESOURCE_DIR)
 add_library(xport_core STATIC
   src/api/infer.cpp src/api/select.cpp
   src/config/options.cpp src/config/directives.cpp
-  src/emission/plan.cpp src/emission/gad_emit.cpp src/emission/shim_emit.cpp
+  src/emission/plan.cpp src/emission/gad_emit.cpp src/emission/export_emit.cpp
   src/emission/symbol.cpp src/emission/tar.cpp
   src/contracts/engine.cpp
   src/contracts/parse.cpp

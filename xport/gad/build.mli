@@ -38,7 +38,7 @@ val param
 type fn =
   { name : string
   ; scope : string list
-  ; shim_symbol : string
+  ; export_symbol : string
   ; params : param list (** without the receiver of a member function *)
   ; ret : ty
   ; ret_access : access

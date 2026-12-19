@@ -1,99 +1,85 @@
+module Kinds = Xport_backend_common.Kinds
+module Overload = Xport_backend_common.Overload
+module Operators = Xport_backend_common.Operators
+module Select = Xport_backend_common.Select
+module R = Xport_lang.R
 open R_names
 open Gad
 
 let is_handle ty =
-  match R_kind.kind ty with
+  match Kinds.kind ty with
   | Handle _ -> true
   | _ -> false
 ;;
 
 let handle_class ty =
-  match R_kind.kind ty with
+  match Kinds.kind ty with
   | Handle c -> Some c
   | _ -> None
 ;;
 
 let r6_reserved =
-  [ "initialize"
-  ; "clone"
-  ; "release"
-  ; ".ptr"
-  ; ".xp_bases"
-  ; "self"
-  ; "private"
-  ; "super"
-  ; ".__enclos_env__"
-  ]
+  [ "initialize"; "clone"; "release"; ".ptr"; "self"; "private"; "super"; ".__enclos_env__" ]
 ;;
 
+let id name = R.Id name
+let null = R.Lit "NULL"
+let x = R.Id "x"
+let call = R.call
+let function_of formals body = R.Fun (List.map (fun f -> f, None) formals, body)
+let self_ptr = R.Dollar (id "self", ".ptr")
+let package library = R.named "PACKAGE" (R.Str library)
+
 let rec transform_handles ~input ty value =
-  let transform = transform_handles ~input in
   let mapper t =
-    match transform t "x" with
-    | Some expr -> "function(x) " ^ expr
-    | None -> "NULL"
+    match transform_handles ~input t x with
+    | Some expr -> function_of [ "x" ] [ expr ]
+    | None -> null
   in
-  let mapped_members members =
-    Some (Printf.sprintf ".xp_map_members(%s, list(%s))" value (String.concat ", " members))
+  let members named =
+    R.Call (id ".xp_map_members", [ R.arg value; R.arg (R.Call (id "list", named)) ])
   in
-  if not (R_kind.contains_value_handles ty)
+  if not (Kinds.contains_value_handles ty)
   then None
   else (
-    match R_kind.kind ty with
+    match Kinds.kind ty with
     | Handle cls ->
-      Some
-        (if input
-         then ".xp_ptr(" ^ value ^ ")"
-         else Printf.sprintf ".xp_wrap(%s, %s)" (r_code (r_class cls)) value)
-    | Array (inner, _) | Accessor inner ->
-      Some (Printf.sprintf "lapply(%s, %s)" value (mapper inner))
-    | Optional inner -> Some (Printf.sprintf ".xp_map_optional(%s, %s)" value (mapper inner))
+      Some (if input then call ".xp_ptr" [ value ] else call ".xp_wrap" [ id (r_class cls); value ])
+    | Array (inner, _) | Accessor inner -> Some (call "lapply" [ value; mapper inner ])
+    | Optional inner -> Some (call ".xp_map_optional" [ value; mapper inner ])
     | Struct s ->
-      mapped_members
-        (List.map (fun (f : field) -> r_code f.name ^ " = " ^ mapper f.ty) (Struct.fields s))
-    | Tuple ts -> mapped_members (List.map mapper ts)
-    | Variant ts ->
-      Some
-        (Printf.sprintf
-           ".xp_map_variant(%s, list(%s))"
-           value
-           (String.concat ", " (List.map mapper ts)))
+      Some (members (List.map (fun (f : field) -> R.named f.name (mapper f.ty)) (Struct.fields s)))
+    | Tuple ts -> Some (members (List.map (fun t -> R.arg (mapper t)) ts))
+    | Variant ts -> Some (call ".xp_map_variant" [ value; call "list" (List.map mapper ts) ])
     | Unit | Scalar _ | String | Enum _ | Pointer _ | Callback _ -> None)
 ;;
 
 let callback_value ~input ty value =
-  let ty = Option.value ~default:ty (R_kind.callback_inout ty) in
+  let ty = Option.value ~default:ty (Kinds.callback_inout ty) in
   match handle_class ty with
   | Some cls ->
-    Some
-      (if input
-       then ".xp_ptr(" ^ value ^ ")"
-       else Printf.sprintf ".xp_wrap(%s, %s)" (r_code (r_class cls)) value)
+    Some (if input then call ".xp_ptr" [ value ] else call ".xp_wrap" [ id (r_class cls); value ])
   | None -> transform_handles ~input ty value
 ;;
 
 let as_mapper = function
-  | None -> "NULL"
-  | Some expr -> "function(x) " ^ expr
+  | None -> null
+  | Some expr -> function_of [ "x" ] [ expr ]
 ;;
 
 let callback_arguments ~input args =
-  let mappings = List.map (fun ty -> callback_value ~input ty "x") args in
+  let mappings = List.map (fun ty -> callback_value ~input ty x) args in
   if List.for_all Option.is_none mappings
   then None
-  else
-    Some
-      (Printf.sprintf
-         ".xp_map_members(x, list(%s))"
-         (String.concat ", " (List.map as_mapper mappings)))
+  else Some (call ".xp_map_members" [ x; call "list" (List.map as_mapper mappings) ])
 ;;
 
 let callback_result ~input ret args =
-  let result = callback_value ~input ret "x" in
+  let result = callback_value ~input ret x in
   let updates =
     List.mapi
       (fun i ty ->
-         Option.map (fun child -> i, callback_value ~input child "x") (R_kind.callback_inout ty))
+         Option.map (fun child -> i, callback_value ~input child x) (Kinds.callback_inout ty))
       args
     |> List.filter_map Fun.id
   in
@@ -101,327 +87,183 @@ let callback_result ~input ret args =
   | [] -> result
   | updates ->
     let fields =
-      Option.to_list (Option.map (fun expr -> "result = " ^ as_mapper (Some expr)) result)
+      Option.to_list (Option.map (fun expr -> R.named "result" (as_mapper (Some expr))) result)
       @ List.filter_map
           (fun (i, mapping) ->
              Option.map
-               (fun expr -> Printf.sprintf "arg%d = %s" (i + 1) (as_mapper (Some expr)))
+               (fun expr -> R.named (Printf.sprintf "arg%d" (i + 1)) (as_mapper (Some expr)))
                mapping)
           updates
     in
     if fields = []
     then None
-    else Some (Printf.sprintf ".xp_map_members(x, list(%s))" (String.concat ", " fields))
+    else Some (R.Call (id ".xp_map_members", [ R.arg x; R.arg (R.Call (id "list", fields)) ]))
+;;
+
+let shim_value ty arg =
+  match Kinds.kind ty with
+  | Handle _ -> call ".xp_ptr" [ arg ]
+  | Accessor _ when Kinds.handle_collection ty <> None -> call "lapply" [ arg; id ".xp_ptr" ]
+  | _ -> Option.value ~default:arg (transform_handles ~input:true ty arg)
 ;;
 
 let argument (p : param) =
-  let arg = r_code p.name in
-  match R_kind.kind p.ty.ty with
-  | Handle _ -> ".xp_ptr(" ^ arg ^ ")"
-  | Accessor _ when R_kind.handle_collection p.ty.ty <> None ->
-    Printf.sprintf "lapply(%s, .xp_ptr)" arg
+  let arg = id p.name in
+  match Kinds.kind p.ty.ty with
   | Callback (ret, args) ->
     let arguments = callback_arguments ~input:false args in
     let result = callback_result ~input:true ret args in
     (match arguments, result with
      | None, None -> arg
-     | _ ->
-       Printf.sprintf ".xp_wrap_callback(%s, %s, %s)" arg (as_mapper arguments) (as_mapper result))
-  | _ -> Option.value ~default:arg (transform_handles ~input:true p.ty.ty arg)
+     | _ -> call ".xp_wrap_callback" [ arg; as_mapper arguments; as_mapper result ])
+  | _ -> shim_value p.ty.ty arg
 ;;
 
-let formals_of f =
-  let params = Function.params f in
-  let params = if R_glue.has_receiver f then List.tl params else params in
-  List.filter R_glue.takes_input params
+let formals_of = Overload.formals
+let formal_names f = List.map (fun (p : param) -> p.name) (formals_of f)
+
+let call_native ~library f =
+  let receiver = if Xport_backend_common.Call_plan.has_receiver f then [ R.arg self_ptr ] else [] in
+  R.Call
+    ( id ".Call"
+    , (R.arg (R.Str (c_function f)) :: receiver)
+      @ List.map (fun p -> R.arg (argument p)) (formals_of f)
+      @ [ package library ] )
 ;;
 
-let indent prefix text =
-  String.split_on_char '\n' text |> List.map (( ^ ) prefix) |> String.concat "\n"
-;;
-
-let block prefix lines = String.concat "" (List.map (fun line -> indent prefix line ^ "\n") lines)
-
-let multiline_call name = function
-  | [] -> name ^ "()"
-  | args -> name ^ "(\n" ^ indent "  " (String.concat ",\n" args) ^ "\n)"
-;;
-
-let call ~library f =
-  let receiver = if R_glue.has_receiver f then [ "self$.ptr" ] else [] in
-  let args = receiver @ List.map argument (formals_of f) @ [ "PACKAGE = " ^ r_string library ] in
-  let args = r_string (c_function f) :: args in
-  let compact = ".Call(" ^ String.concat ", " args ^ ")" in
-  if String.length compact <= 90 then compact else multiline_call ".Call" args
-;;
+let res = id "res"
+let result_field = R.Dollar (res, "result")
 
 let body ~library f =
-  let c = call ~library f in
+  let c = call_native ~library f in
   let ret = Function.ret f in
   let wrap_collection cls value =
-    Printf.sprintf "lapply(%s, function(x) .xp_wrap(%s, x))" value (r_code (r_class cls))
+    call "lapply" [ value; function_of [ "x" ] [ call ".xp_wrap" [ id (r_class cls); x ] ] ]
   in
   let output_collections =
     List.filter_map
       (fun (p : param) ->
-         if R_glue.gives_output p
+         if Xport_backend_common.Call_plan.gives_output p
          then (
-           let target = "res[[" ^ r_string p.name ^ "]]" in
+           let target = R.Index (res, R.Str p.name) in
            let mapped =
-             match R_kind.handle_collection p.ty.ty with
+             match Kinds.handle_collection p.ty.ty with
              | Some cls -> Some (wrap_collection cls target)
              | None -> transform_handles ~input:false p.ty.ty target
            in
-           Option.map (fun expr -> target ^ " <- " ^ expr) mapped)
+           Option.map (fun expr -> R.Assign (target, expr)) mapped)
          else None)
       (Function.params f)
   in
-  let results mapping = [ "res <- " ^ c ] @ mapping @ output_collections @ [ "res" ] in
-  match R_kind.kind ret.ty with
-  | Accessor _ when R_kind.handle_collection ret.ty <> None ->
-    let cls = Option.get (R_kind.handle_collection ret.ty) in
+  let results mapping = [ R.Assign (res, c) ] @ mapping @ output_collections @ [ res ] in
+  let replace_result expr = R.Assign (R.Raw "res[\"result\"]", call "list" [ expr ]) in
+  match Kinds.kind ret.ty with
+  | Accessor _ when Kinds.handle_collection ret.ty <> None ->
+    let cls = Option.get (Kinds.handle_collection ret.ty) in
     let wrap = wrap_collection cls in
-    if R_glue.has_outputs f then results [ "res$result <- " ^ wrap "res$result" ] else [ wrap c ]
+    if Xport_backend_common.Call_plan.has_outputs f
+    then results [ R.Assign (result_field, wrap result_field) ]
+    else [ wrap c ]
   | Callback (result, args) ->
     let wrap value =
       let named label = function
-        | None -> ""
-        | Some expr -> ", " ^ label ^ " = " ^ as_mapper (Some expr)
+        | None -> []
+        | Some expr -> [ R.named label (as_mapper (Some expr)) ]
       in
-      let arguments = named "map_arguments" (callback_arguments ~input:true args) in
-      let result = named "map_result" (callback_result ~input:false result args) in
-      Printf.sprintf
-        ".xp_callback(%s, %s, %d, %s%s%s)"
-        value
-        (r_string (R_types.callback_invoke ret.ty))
-        (List.length args)
-        (r_string library)
-        arguments
-        result
+      R.Call
+        ( id ".xp_callback"
+        , [ R.arg value
+          ; R.arg (R.Str (R_types.callback_invoke ret.ty))
+          ; R.arg (R.Lit (string_of_int (List.length args)))
+          ; R.arg (R.Str library)
+          ]
+          @ named "map_arguments" (callback_arguments ~input:true args)
+          @ named "map_result" (callback_result ~input:false result args) )
     in
-    if R_glue.has_outputs f
-    then results [ "res[\"result\"] <- list(" ^ wrap "res$result" ^ ")" ]
+    if Xport_backend_common.Call_plan.has_outputs f
+    then results [ replace_result (wrap result_field) ]
     else [ wrap c ]
   | _ ->
-    (match R_glue.has_outputs f, handle_class ret.ty with
-     | false, Some cls ->
-       let cls = r_class cls in
-       [ (if String.contains c '\n'
-          then multiline_call ".xp_wrap" [ cls; c ]
-          else [%string ".xp_wrap(%{cls}, %{c})"])
-       ]
+    (match Xport_backend_common.Call_plan.has_outputs f, handle_class ret.ty with
+     | false, Some cls -> [ call ".xp_wrap" [ id (r_class cls); c ] ]
      | false, None ->
-       if R_glue.is_unit ret.ty
-       then [ "invisible(" ^ c ^ ")" ]
+       if Xport_backend_common.Call_plan.is_unit ret.ty
+       then [ call "invisible" [ c ] ]
        else [ Option.value ~default:c (transform_handles ~input:false ret.ty c) ]
      | true, Some cls ->
-       results [ Printf.sprintf "res[\"result\"] <- list(.xp_wrap(%s, res$result))" (r_class cls) ]
+       results [ replace_result (call ".xp_wrap" [ id (r_class cls); result_field ]) ]
      | true, None ->
        let output =
-         transform_handles ~input:false ret.ty "res$result"
-         |> Option.map (fun expr -> "res$result <- " ^ expr)
+         transform_handles ~input:false ret.ty result_field
+         |> Option.map (fun expr -> R.Assign (result_field, expr))
          |> Option.to_list
        in
        if output = [] && output_collections = [] then [ c ] else results output)
 ;;
 
-let assign_handle expr =
-  match String.split_on_char '\n' expr with
-  | first :: rest -> String.concat "\n" (("  self$.ptr <- " ^ first) :: List.map (( ^ ) "  ") rest)
-  | [] -> assert false
+let assign_handle expr = R.Assign (self_ptr, expr)
+
+let value_independent dtype =
+  List.for_all
+    (fun native -> Overload.rank (Gad.Marshal.argument native dtype) <> Overload.Checked)
+    [ Gad.Marshal.Logical; Int32; Float64 ]
 ;;
 
-let scorer expr = "function(x) {\n" ^ block "  " [ expr ] ^ "}"
-let formals f = String.concat ", " (List.map (fun (p : param) -> r_code p.name) (formals_of f))
-
-let groups key members =
-  let by_name = Hashtbl.create 16 in
-  let order =
-    List.fold_left
-      (fun order f ->
-         let name = key f in
-         let previous = Hashtbl.find_opt by_name name in
-         Hashtbl.replace by_name name (f :: Option.value ~default:[] previous);
-         if Option.is_none previous then name :: order else order)
-      []
-      members
-  in
-  List.rev_map (fun name -> List.rev (Hashtbl.find by_name name)) order
-;;
-
-let scalar_score dtype =
-  let open Gad.Marshal in
-  let cell native code =
-    let result =
-      match argument native dtype with
-      | Reject -> "Inf"
-      | Identity -> "0"
-      | Widen -> "1"
-      | Check_float32 -> "if (!is.finite(x) || abs(x) <= 3.4028234663852886e38) 2 else Inf"
-      | Check_int { lo; hi } | Float_to_int { lo; hi } ->
-        Printf.sprintf "if (is.finite(x) && x >= %d && x <= %d && x == trunc(x)) 2 else Inf" lo hi
-    in
-    code ^ " = " ^ result
-  in
-  "if (is.object(x) || length(x) != 1L ||\n"
-  ^ "    !typeof(x) %in% c(\"logical\", \"integer\", \"double\") ||\n"
-  ^ "    (is.na(x) && !is.nan(x))) {\n"
-  ^ "  Inf\n} else {\n"
-  ^ block
-      "  "
-      [ multiline_call
-          "switch"
-          [ "typeof(x)"
-          ; cell Logical "logical"
-          ; cell Int32 "integer"
-          ; cell Float64 "double"
-          ; "Inf"
-          ]
-      ]
-  ^ "}"
-;;
-
-let scalar_costs dtype =
-  let open Gad.Marshal in
-  let cost native =
-    match argument native dtype with
-    | Reject -> Some "Inf"
-    | Identity -> Some "0"
-    | Widen -> Some "1"
-    | Check_float32 | Check_int _ | Float_to_int _ -> None
-  in
-  match cost Logical, cost Int32, cost Float64 with
-  | Some l, Some i, Some d -> Some (l, i, d)
-  | _ -> None
-;;
-
-let element_costs element =
-  match R_kind.kind element with
-  | Scalar d ->
-    (match scalar_costs d with
-     | Some (l, i, d) -> Printf.sprintf "c(logical = %s, integer = %s, double = %s)" l i d
-     | None -> "NULL")
-  | String -> "c(character = 0)"
-  | _ -> "NULL"
+let sketchable_element element =
+  match Kinds.kind element with
+  | Scalar d -> value_independent d
+  | String -> true
+  | _ -> false
 ;;
 
 let rec sketchable ty =
-  match R_kind.kind ty with
-  | Scalar d -> Option.is_some (scalar_costs d)
+  match Kinds.kind ty with
+  | Scalar d -> value_independent d
   | String | Handle _ | Callback _ -> true
   | Optional child -> sketchable child
-  | Array (element, None) | Accessor element ->
-    element_costs element <> "NULL" && not (is_matrix_kind element)
-  | _ -> false
-
-and is_matrix_kind element =
-  match R_kind.kind element with
-  | Array _ -> true
+  | Array (element, None) | Accessor element -> sketchable_element element
   | _ -> false
 ;;
 
-let rec score ty =
-  match R_kind.kind ty with
-  | Scalar d -> scalar_score d
-  | String -> "if (is.character(x) && length(x) == 1L && !is.na(x)) 0 else Inf"
-  | Enum e ->
-    let names = List.map (fun (entry : enumerator) -> r_string entry.name) (Enum.enumerators e) in
-    "if (is.character(x) && length(x) == 1L && x %in% c("
-    ^ String.concat ", " names
-    ^ ")) 0 else Inf"
-  | Handle c -> ".xp_handle_score(x, " ^ r_string (r_class c) ^ ")"
-  | Optional child ->
-    let missing = if R_types.na_capable child then " || .xp_scalar_na(x)" else "" in
-    "if (is.null(x)"
-    ^ missing
-    ^ ") {\n  0\n} else {\n"
-    ^ block "  " [ "(" ^ score child ^ ") + 1" ]
-    ^ "}"
-  | Struct s ->
-    let fields = Struct.fields s in
-    let scorers =
-      List.map (fun (f : field) -> r_code f.name ^ " = " ^ scorer (score f.ty)) fields
-    in
-    multiline_call ".xp_list_score" [ "x"; multiline_call "list" scorers ]
-  | Tuple members ->
-    let scorers = List.map (fun t -> scorer (score t)) members in
-    multiline_call ".xp_list_score" [ "x"; multiline_call "list" scorers ]
-  | Variant children when variant_problem children <> None ->
-    let scorers = List.map (fun t -> scorer (score t)) children in
-    multiline_call ".xp_variant_score" [ "x"; multiline_call "list" scorers ]
-  | Variant children -> multiline_call "min" (List.map (fun t -> "(" ^ score t ^ ") + 1") children)
-  | Array (element, extent) -> collection_score element extent
-  | Accessor element -> collection_score element None
-  | Callback _ -> "if (is.function(x) || is.null(x)) 0 else Inf"
-  | Unit | Pointer _ -> "Inf"
-
-and collection_score element extent =
-  let kind =
-    match R_kind.kind element with
-    | Scalar _ -> "numeric"
-    | Enum _ | String -> "character"
-    | _ -> "list"
-  in
-  let matrix =
-    match R_kind.kind element with
-    | Array (inner, _) ->
-      (match R_kind.kind inner with
-       | Scalar _ | String | Enum _ -> true
-       | _ -> false)
-    | _ -> false
-  in
-  multiline_call
-    ".xp_collection_score"
-    [ "x"
-    ; r_string kind
-    ; (if matrix then "TRUE" else "FALSE")
-    ; (match extent with
-       | None -> "NULL"
-       | Some n -> string_of_int n)
-    ; scorer (score element)
-    ; element_costs element
-    ]
+let score ~library ty =
+  match R_types.score_routine ty with
+  | Some routine ->
+    R.Call (id ".Call", [ R.arg (R.Str routine); R.arg (shim_value ty x); package library ])
+  | None ->
+    (match Kinds.kind ty with
+     | Callback _ ->
+       R.If
+         ( R.Binary ("||", call "is.function" [ x ], call "is.null" [ x ])
+         , [ R.Lit "0" ]
+         , [ R.Lit "Inf" ] )
+     | _ -> R.Lit "Inf")
 ;;
 
-let receiver_writable f =
-  let (self : param) = List.hd (Function.params f) in
-  self.ty.access.writable
-;;
-
-let same_r_inputs a b =
-  let same (x : param) (y : param) =
-    x.name = y.name && Type.equal x.ty.ty y.ty.ty && x.ty.access = y.ty.access
-  in
-  let left = formals_of a
-  and right = formals_of b in
-  List.length left = List.length right && List.for_all2 same left right
-;;
-
-let dispatch ?(args = "list(...)") ?(receiver = false) ~label ~body candidates =
+let dispatch ?(args = call "list" [ id "..." ]) ?(receiver = false) ~library ~label ~body candidates
+  =
   let candidate f =
     let scores =
       List.map
         (fun (p : param) ->
-           let test = score p.ty.ty in
-           scorer (if p.ty.access.nullable then "if (is.null(x)) return(0)\n" ^ test else test))
+           let test = score ~library p.ty.ty in
+           function_of
+             [ "x" ]
+             ((if p.ty.access.nullable
+               then [ R.If (call "is.null" [ x ], [ call "return" [ R.Lit "0" ] ], []) ]
+               else [])
+              @ [ test ]))
         (formals_of f)
     in
     let receiver_score =
-      if not receiver
-      then "0L"
-      else if receiver_writable f
-      then "1L"
-      else if List.exists (fun other -> receiver_writable other && same_r_inputs f other) candidates
-      then "-1L"
-      else "0L"
+      if receiver then Printf.sprintf "%dL" (Overload.receiver_rank ~candidates f) else "0L"
     in
-    let names = List.map (fun (p : param) -> r_string p.name) (formals_of f) in
-    multiline_call
-      "list"
-      [ ("formals = " ^ if names = [] then "character()" else "c(" ^ String.concat ", " names ^ ")")
-      ; "scorers = " ^ multiline_call "list" scores
-      ; "receiver = " ^ receiver_score
-      ]
+    let names = List.map (fun n -> R.Str n) (formal_names f) in
+    R.Call
+      ( id "list"
+      , [ R.named "formals" (if names = [] then call "character" [] else call "c" names)
+        ; R.named "scorers" (call "list" scores)
+        ; R.named "receiver" (R.Lit receiver_score)
+        ] )
   in
   let cacheable =
     List.for_all
@@ -430,45 +272,34 @@ let dispatch ?(args = "list(...)") ?(receiver = false) ~label ~body candidates =
   in
   (* The table is built once at first call and keyed by its own text. *)
   let table =
-    multiline_call
-      "list"
-      [ ("cacheable = " ^ if cacheable then "TRUE" else "FALSE")
-      ; "candidates = " ^ multiline_call "list" (List.map candidate candidates)
-      ]
+    R.Call
+      ( id "list"
+      , [ R.named "cacheable" (R.Lit (if cacheable then "TRUE" else "FALSE"))
+        ; R.named "candidates" (call "list" (List.map candidate candidates))
+        ] )
   in
-  let id = Digest.to_hex (Digest.string table) in
-  let invoke f = Printf.sprintf "function(%s) {\n%s}" (formals f) (block "  " (body f)) in
-  multiline_call
-    ".xp_overload"
-    ([ r_string label
-     ; args
-     ; ".xp_table(" ^ r_string id ^ ", function() " ^ table ^ ")"
-     ; "function(i) switch(i,\n"
-       ^ indent "  " (String.concat ",\n" (List.map invoke candidates))
-       ^ "\n)"
-     ]
-     @ if receiver then [ "self$.ptr" ] else [])
+  let table_id = Digest.to_hex (Digest.string (R.print table)) in
+  let invoke f = function_of (List.map (fun (p : param) -> p.name) (formals_of f)) (body f) in
+  R.Call
+    ( id ".xp_overload"
+    , [ R.arg (R.Str label)
+      ; R.arg args
+      ; R.arg (call ".xp_table" [ R.Str table_id; function_of [] [ table ] ])
+      ; R.arg (function_of [ "i" ] [ call "switch" (id "i" :: List.map invoke candidates) ])
+      ]
+      @ if receiver then [ R.arg self_ptr ] else [] )
 ;;
 
-let function_ ~library f =
-  {%string|%{r_code (r_function f)} <- function(%{formals f}) {
-%{block "  " (body ~library f)}}
-|}
-;;
-
-let method_ ~library f =
-  {%string|    %{r_code (Function.name f)} = function(%{formals f}) {
-%{block "      " (body ~library f)}    }|}
-;;
+let formals_for f = List.map (fun n -> n, None) (formal_names f)
+let function_ ~library f = R.Assign (id (r_function f), R.Fun (formals_for f, body ~library f))
+let method_ ~library f = R.named (Function.name f) (R.Fun (formals_for f, body ~library f))
 
 let overloaded_function ~library = function
   | [ f ] -> function_ ~library f
   | f :: _ as fs ->
     let name = r_function f in
-    Printf.sprintf
-      "%s <- function(...) {\n%s}\n"
-      (r_code name)
-      (block "  " [ dispatch ~label:name ~body:(body ~library) fs ])
+    R.Assign
+      (id name, function_of [ "..." ] [ dispatch ~library ~label:name ~body:(body ~library) fs ])
   | [] -> assert false
 ;;
 
@@ -477,47 +308,59 @@ let overloaded_method ~library = function
   | f :: _ as fs ->
     let name = Function.name f in
     let receiver =
-      List.exists receiver_writable fs && List.exists (fun f -> not (receiver_writable f)) fs
+      List.exists Overload.receiver_writable fs
+      && List.exists (fun f -> not (Overload.receiver_writable f)) fs
     in
-    Printf.sprintf
-      "    %s = function(...) {\n%s    }"
-      (r_code name)
-      (block "      " [ dispatch ~receiver ~label:name ~body:(body ~library) fs ])
+    R.named
+      name
+      (function_of [ "..." ] [ dispatch ~receiver ~library ~label:name ~body:(body ~library) fs ])
   | [] -> assert false
 ;;
 
+let adopt_handle otherwise =
+  R.If
+    ( R.Unary ("!", call "is.null" [ id ".handle" ])
+    , [ R.Assign (self_ptr, id ".handle") ]
+    , otherwise )
+;;
+
 let initialize_plain ~library c ctors =
-  let adopt = [ "if (!is.null(.handle)) {"; "  self$.ptr <- .handle"; "} else {" ] in
+  let handle = [ ".handle", Some null ] in
   match ctors with
   | [ ctor ] ->
-    let formals = formals ctor in
-    Printf.sprintf
-      "    initialize = function(%s) {\n%s    }"
-      (if formals = "" then ".handle = NULL" else formals ^ ", .handle = NULL")
-      (block "      " (adopt @ [ assign_handle (call ~library ctor); "}" ]))
+    R.named
+      "initialize"
+      (R.Fun
+         (formals_for ctor @ handle, [ adopt_handle [ assign_handle (call_native ~library ctor) ] ]))
   | [] ->
-    Printf.sprintf
-      "    initialize = function(.handle = NULL) {\n%s    }"
-      (block
-         "      "
-         (adopt
-          @ [ Printf.sprintf
-                "  stop(%s)"
-                (r_string
-                   (Printf.sprintf
-                      "%s cannot be created from R: it has no usable constructor"
-                      (r_class c)))
-            ; "}"
-            ]))
+    R.named
+      "initialize"
+      (R.Fun
+         ( handle
+         , [ adopt_handle
+               [ call
+                   "stop"
+                   [ R.Str
+                       (Printf.sprintf
+                          "%s cannot be created from R: it has no usable constructor"
+                          (r_class c))
+                   ]
+               ]
+           ] ))
   | ctors ->
-    Printf.sprintf
-      "    initialize = function(..., .handle = NULL) {\n%s    }"
-      (block
-         "      "
-         (adopt
-          @ [ assign_handle (dispatch ~label:(r_class c) ~body:(fun f -> [ call ~library f ]) ctors)
-            ; "}"
-            ]))
+    R.named
+      "initialize"
+      (R.Fun
+         ( ("...", None) :: handle
+         , [ adopt_handle
+               [ assign_handle
+                   (dispatch
+                      ~library
+                      ~label:(r_class c)
+                      ~body:(fun f -> [ call_native ~library f ])
+                      ctors)
+               ]
+           ] ))
 ;;
 
 let initialize ~library c ctors =
@@ -525,215 +368,196 @@ let initialize ~library c ctors =
   match overrides with
   | [] -> initialize_plain ~library c normal
   | first :: _ ->
+    let prefix = ".override." in
     let names =
       List.filter_map
-        (fun (p : param) ->
-           let prefix = ".override." in
-           if String.starts_with ~prefix p.name
-           then
-             Some
-               (String.sub
-                  p.name
-                  (String.length prefix)
-                  (String.length p.name - String.length prefix))
+        (fun n ->
+           if String.starts_with ~prefix n
+           then Some (String.sub n (String.length prefix) (String.length n - String.length prefix))
            else None)
-        (formals_of first)
+        (formal_names first)
     in
     let setup =
-      Printf.sprintf
-        "  .callbacks <- .xp_overrides(.overrides, c(%s))"
-        (String.concat ", " (List.map r_string names))
+      R.Assign
+        ( id ".callbacks"
+        , call ".xp_overrides" [ id ".overrides"; call "c" (List.map (fun n -> R.Str n) names) ] )
     in
     let dispatch_regular = function
-      | [ f ] -> Printf.sprintf "(function(%s) %s)(...)" (formals f) (call ~library f)
-      | calls -> dispatch ~label:(r_class c) ~body:(fun f -> [ call ~library f ]) calls
+      | [ f ] -> R.Call (R.Fun (formals_for f, [ call_native ~library f ]), [ R.arg (id "...") ])
+      | calls ->
+        dispatch ~library ~label:(r_class c) ~body:(fun f -> [ call_native ~library f ]) calls
     in
-    let lines =
-      [ "if (!is.null(.handle)) {"; "  self$.ptr <- .handle" ]
-      @ (if normal = []
-         then []
-         else [ "} else if (is.null(.overrides)) {"; assign_handle (dispatch_regular normal) ])
-      @ [ "} else {"
-        ; setup
-        ; (let args = "c(list(...), .callbacks)" in
-           (* Override arguments have reserved names, so they never consume constructor positionals. *)
-           let invoke f = [ call ~library f ] in
-           assign_handle (dispatch ~args ~label:(r_class c) ~body:invoke overrides))
-        ; "}"
+    (* Override arguments have reserved names, so they never consume constructor positionals. *)
+    let override_call =
+      dispatch
+        ~args:(call "c" [ call "list" [ id "..." ]; id ".callbacks" ])
+        ~library
+        ~label:(r_class c)
+        ~body:(fun f -> [ call_native ~library f ])
+        overrides
+    in
+    let overridden = [ setup; assign_handle override_call ] in
+    let otherwise =
+      if normal = []
+      then overridden
+      else
+        [ R.If
+            ( call "is.null" [ id ".overrides" ]
+            , [ assign_handle (dispatch_regular normal) ]
+            , overridden )
         ]
     in
-    Printf.sprintf
-      "    initialize = function(..., .handle = NULL, .overrides = NULL) {\n%s    }"
-      (block "      " lines)
+    R.named
+      "initialize"
+      (R.Fun
+         ( ("...", None) :: (".handle", Some null) :: [ ".overrides", Some null ]
+         , [ adopt_handle otherwise ] ))
 ;;
 
 let release_method ~library c =
-  {%string|    release = function() {
-      invisible(.Call(%{r_string (c_function (Class.release c))}, self$.ptr, PACKAGE = %{r_string library}))
-    }|}
+  R.named
+    "release"
+    (function_of
+       []
+       [ call
+           "invisible"
+           [ R.Call
+               ( id ".Call"
+               , [ R.arg (R.Str (c_function (Class.release c))); R.arg self_ptr; package library ]
+               )
+           ]
+       ])
 ;;
 
 let active_binding ~library getter setter =
   let name = Function.name getter in
-  let read = body ~library getter in
   let write =
     match setter with
-    | Some s -> body ~library s @ [ "invisible(self)" ]
-    | None -> [ Printf.sprintf "stop(%s)" (r_string (name ^ " is read-only")) ]
+    | Some s -> body ~library s @ [ call "invisible" [ id "self" ] ]
+    | None -> [ call "stop" [ R.Str (name ^ " is read-only") ] ]
   in
-  {%string|    %{r_code name} = function(value) {
-      if (missing(value)) {
-%{block "        " read}      } else {
-%{block "        " write}      }
-    }|}
-;;
-
-let base_distances c =
-  let distances = Hashtbl.create 8 in
-  let pending = Queue.create () in
-  Queue.add (c, 0) pending;
-  while not (Queue.is_empty pending) do
-    let cls, distance = Queue.take pending in
-    let key = Class.node_id cls in
-    if not (Hashtbl.mem distances key)
-    then (
-      Hashtbl.add distances key distance;
-      List.iter (fun base -> Queue.add (base, distance + 1) pending) (Class.bases cls))
-  done;
-  List.map
-    (fun target ->
-       let distance = Hashtbl.find_opt distances (Class.node_id target) in
-       r_class target, Option.value distance ~default:(Hashtbl.length distances + 1))
-    (Class.upcasts c)
+  R.named
+    name
+    (function_of [ "value" ] [ R.If (call "missing" [ id "value" ], body ~library getter, write) ])
 ;;
 
 let class_ ~library c ~ctors ~methods ~accessors =
+  let is_kind pick f = pick (Function.kind f) in
   let getters =
     List.filter
-      (fun f ->
-         match Function.kind f with
+      (is_kind (function
          | Getter _ -> true
-         | _ -> false)
+         | _ -> false))
       accessors
   in
   let setter_of g =
     List.find_opt
       (fun f ->
-         (match Function.kind f with
-          | Setter _ -> true
-          | _ -> false)
+         is_kind
+           (function
+             | Setter _ -> true
+             | _ -> false)
+           f
          && Function.name f = Function.name g)
       accessors
   in
-  let bases =
-    match base_distances c with
-    | [] -> []
-    | basenames ->
-      [ "    .xp_bases = c("
-        ^ String.concat
-            ", "
-            (List.map
-               (fun (name, distance) -> Printf.sprintf "%s = %dL" (r_code name) distance)
-               basenames)
-        ^ ")"
-      ]
-  in
   let public =
-    ("    .ptr = NULL" :: bases)
-    @ (initialize ~library c ctors
-       :: List.map (overloaded_method ~library) (groups Function.name methods))
+    (R.named ".ptr" null
+     :: initialize ~library c ctors
+     :: List.map (overloaded_method ~library) (Overload.groups Function.name methods))
     @ [ release_method ~library c ]
   in
   let active = List.map (fun g -> active_binding ~library g (setter_of g)) getters in
-  let public_members = String.concat ",\n" public in
-  let active_members =
-    match active with
-    | [] -> ""
-    | members ->
-      {%string|,
-  active = list(
-%{String.concat ",\n" members}
-  )|}
-  in
-  {%string|%{r_code (r_class c)} <- R6::R6Class(%{r_string (r_class c)},
-  public = list(
-%{public_members}
-  )%{active_members}
-)
-|}
+  R.Assign
+    ( id (r_class c)
+    , R.Call
+        ( R.Raw "R6::R6Class"
+        , [ R.arg (R.Str (r_class c)); R.named "public" (R.Call (id "list", public)) ]
+          @ if active = [] then [] else [ R.named "active" (R.Call (id "list", active)) ] ) )
 ;;
 
 let operators methods =
-  let from_method f =
-    let source = (Function.origin f).source_name in
-    let unary = formals_of f = [] in
-    if not (String.starts_with ~prefix:"operator" source)
-    then None
-    else (
-      let op = String.sub source 8 (String.length source - 8) in
-      match op, List.length (formals_of f) with
-      | ("+" | "-" | "!"), 0 -> Some (op, unary, Function.name f)
-      | ("+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">" | ">="), 1 ->
-        Some ((if op = "%" then "%%" else op), unary, Function.name f)
-      | _ -> None)
-  in
-  List.sort_uniq compare (List.filter_map from_method methods)
+  List.map
+    (fun (o : Operators.t) -> (if o.op = "%" then "%%" else o.op), o.unary, o.member)
+    (Operators.of_methods methods)
 ;;
 
-let ops (c, _, methods, _) =
-  match operators methods with
+let ops (v : Select.view) =
+  let c = v.owner in
+  match operators v.view_methods with
   | [] -> None
   | entries ->
     let cls = r_class c in
-    let branch (op, unary, method_) =
-      Printf.sprintf
-        "if (.Generic == %s && %smissing(e2)) return(e1$%s(%s))"
-        (r_string op)
-        (if unary then "" else "!")
-        (r_code method_)
-        (if unary then "" else "e2")
+    let e1 = id "e1"
+    and e2 = id "e2" in
+    let branch (op, unary, member) =
+      R.If
+        ( R.Binary
+            ( "&&"
+            , R.Binary ("==", id ".Generic", R.Str op)
+            , if unary then call "missing" [ e2 ] else R.Unary ("!", call "missing" [ e2 ]) )
+        , [ call "return" [ R.Call (R.Dollar (e1, member), if unary then [] else [ R.arg e2 ]) ] ]
+        , [] )
     in
     Some
-      (Printf.sprintf
-         "%s <- function(e1, e2) {\n%s}\n"
-         (r_code ("Ops." ^ cls))
-         (block
-            "  "
-            ([ "if (!inherits(e1, " ^ r_string cls ^ ")) return(NextMethod())" ]
-             @ List.map branch entries
-             @ [ "NextMethod()" ])))
+      (R.Assign
+         ( id ("Ops." ^ cls)
+         , function_of
+             [ "e1"; "e2" ]
+             ([ R.If
+                  ( R.Unary ("!", call "inherits" [ e1; R.Str cls ])
+                  , [ call "return" [ call "NextMethod" [] ] ]
+                  , [] )
+              ]
+              @ List.map branch entries
+              @ [ call "NextMethod" [] ]) ))
 ;;
 
 let struct_ ~library (s, ty) =
-  let fields = Struct.fields s in
-  let names = List.map (fun (f : field) -> r_code f.name) fields in
-  let formals = String.concat ", " names in
-  let named_fields = String.concat ", " (List.map (fun name -> name ^ " = " ^ name) names) in
-  let routine = r_string (R_types.struct_constructor ty) in
-  {%string|%{r_code (r_struct s)} <- function(%{formals}) {
-  .Call(%{routine}, base::list(%{named_fields}), PACKAGE = %{r_string library})
-}
-|}
+  let names = List.map (fun (f : field) -> f.name) (Struct.fields s) in
+  R.Assign
+    ( id (r_struct s)
+    , R.Fun
+        ( List.map (fun n -> n, None) names
+        , [ R.Call
+              ( id ".Call"
+              , [ R.arg (R.Str (R_types.struct_constructor ty))
+                ; R.arg (R.Call (R.Raw "base::list", List.map (fun n -> R.named n (id n)) names))
+                ; package library
+                ] )
+          ] ) )
 ;;
 
 let print_struct ~library s =
-  {%string|%{r_code ("print." ^ s3_class ~library s)} <- function(x, ...) {
-  base::cat(%{r_string ("<" ^ s3_class ~library s ^ ">\n")})
-  base::print.default(base::unclass(x), ...)
-  base::invisible(x)
-}
-|}
+  let class_name = s3_class ~library s in
+  R.Assign
+    ( id ("print." ^ class_name)
+    , function_of
+        [ "x"; "..." ]
+        [ R.Call (R.Raw "base::cat", [ R.arg (R.Str ("<" ^ class_name ^ ">\n")) ])
+        ; R.Call
+            ( R.Raw "base::print.default"
+            , [ R.arg (R.Call (R.Raw "base::unclass", [ R.arg x ])); R.arg (id "...") ] )
+        ; R.Call (R.Raw "base::invisible", [ R.arg x ])
+        ] )
 ;;
 
 let generate ~library ~functions ~classes ~structs ~print_structs =
+  let definitions =
+    List.map (overloaded_function ~library) (Overload.groups r_function functions)
+    @ List.map
+        (fun (v : Select.view) ->
+           class_
+             ~library
+             v.owner
+             ~ctors:v.view_ctors
+             ~methods:v.view_methods
+             ~accessors:v.view_accessors)
+        classes
+    @ List.filter_map ops classes
+    @ List.map (struct_ ~library) structs
+    @ List.map (print_struct ~library) print_structs
+  in
   "# Generated by xport, do not edit.\n\n"
-  ^ String.concat
-      "\n"
-      (List.map (overloaded_function ~library) (groups r_function functions)
-       @ List.map
-           (fun (c, ctors, methods, accessors) -> class_ ~library c ~ctors ~methods ~accessors)
-           classes
-       @ List.filter_map ops classes
-       @ List.map (struct_ ~library) structs
-       @ List.map (print_struct ~library) print_structs)
+  ^ String.concat "\n" (List.map (fun d -> R.print d ^ "\n") definitions)
 ;;

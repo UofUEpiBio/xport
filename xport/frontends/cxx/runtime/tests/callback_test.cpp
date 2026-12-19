@@ -36,7 +36,7 @@ static xp_status consumer_call(void *data, const void *const *args, xp_callback_
 	assert(consumer->references > 0);
 	const auto input = *static_cast<const int32_t *>(args[0]);
 	if (input < 0) {
-		*error = xp_error_new(XP_ERR_INVALID_ARGUMENT, "negative callback argument", "");
+		*error = xp_error_new(XP_ERR_INVALID_ARGUMENT, "negative callback argument", "", "");
 		return XP_ERR_INVALID_ARGUMENT;
 	}
 

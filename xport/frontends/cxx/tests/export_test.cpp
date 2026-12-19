@@ -1,5 +1,5 @@
+#include "emission/export_emit.hpp"
 #include "emission/plan.hpp"
-#include "emission/shim_emit.hpp"
 #include "support.hpp"
 
 using namespace xport;
@@ -14,7 +14,7 @@ std::string emit(const Scratch &scratch, const std::string &input, const std::st
 	REQUIRE(s);
 	const auto plan = make_plan(options, *s);
 	REQUIRE(plan);
-	for (const TarEntry &entry : shim_files(*plan)) {
+	for (const TarEntry &entry : export_files(*plan)) {
 		const std::filesystem::path path = scratch.path(entry.path);
 		std::filesystem::create_directories(path.parent_path());
 		scratch.write(entry.path, entry.contents);
@@ -26,7 +26,7 @@ std::string emit(const Scratch &scratch, const std::string &input, const std::st
 		}
 	}
 
-	FAIL("the shim didn't include a .cpp file");
+	FAIL("the export shim didn't include a .cpp file");
 	return "";
 }
 
@@ -50,9 +50,9 @@ Output compile(const Scratch &scratch, const std::string &source, const std::str
 
 } // namespace
 
-TEST_SUITE_BEGIN("shim");
+TEST_SUITE_BEGIN("export");
 
-TEST_CASE("generated shims compile as C99, C++17 and C++23") {
+TEST_CASE("generated export shims compile as C99, C++17 and C++23") {
 	struct Library {
 		const char *input, *name;
 	};
@@ -91,7 +91,7 @@ TEST_CASE("only rtti exception names need RTTI") {
 		const Output without = compile(scratch, source, "-std=c++17 -fno-rtti");
 		if (mode == ExceptionNames::Rtti) {
 			CHECK_FALSE(without.ok);
-			CHECK_FOR(without.err, contains(without.err, "needs a shim compiled with RTTI"));
+			CHECK_FOR(without.err, contains(without.err, "needs an export shim compiled with RTTI"));
 		} else {
 			CHECK_FOR(without.err, without.ok);
 		}

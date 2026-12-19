@@ -6,6 +6,8 @@
   if (is.null(handle)) NULL else generator$new(.handle = handle)
 }
 
+# TODO(liv): this signature cache came from when scoring ran as R closures. Scoring is a C call now, and
+# it is unclear whether the cache is still worth its complexity for speed.
 .xp_tables <- new.env(parent = emptyenv())
 
 .xp_table <- function(id, build) {
@@ -162,19 +164,6 @@
   x
 }
 
-.xp_variant_score <- function(x, alternatives) {
-  if (!is.list(x) || length(x) != 2L || !setequal(names(x), c("index", "value"))) {
-    return(Inf)
-  }
-
-  i <- x$index
-  if (!is.integer(i) || length(i) != 1L || is.na(i) || i < 1L || i > length(alternatives)) {
-    return(Inf)
-  }
-
-  alternatives[[i]](x$value) + 1
-}
-
 .xp_wrap_callback <- function(fn, map_arguments, map_result) {
   if (!is.function(fn)) {
     return(fn)
@@ -241,92 +230,7 @@
   result
 }
 
-.xp_handle_score <- function(x, expected) {
-  if (!inherits(x, "R6")) {
-    return(Inf)
-  }
-
-  if (inherits(x, expected)) {
-    return(0)
-  }
-
-  distance <- x$.xp_bases[expected]
-  if (length(distance) && !is.na(distance)) {
-    as.double(distance)
-  } else {
-    Inf
-  }
-}
-
 .xp_invalid_argument <- function(message) {
   stop(structure(list(message = message, call = NULL, type_name = ""),
                  class = c("xport_error_invalid_argument", "xport_error", "error", "condition")))
-}
-
-.xp_scalar_na <- function(x) {
-  if (length(x) != 1L) {
-    return(FALSE)
-  }
-
-  switch(typeof(x),
-         logical = is.na(x),
-         integer = is.na(x),
-         double = is.na(x) && !is.nan(x),
-         character = is.na(x),
-         FALSE)
-}
-
-.xp_list_score <- function(x, scorers) {
-  if (typeof(x) != "list" || length(x) != length(scorers)) {
-    return(Inf)
-  }
-
-  fields <- names(scorers)
-  if (length(fields)) {
-    index <- match(fields, names(x))
-    if (anyNA(index)) {
-      return(Inf)
-    }
-
-    x <- x[index]
-  }
-
-  max(c(0, vapply(seq_along(scorers), function(i) scorers[[i]](x[[i]]), 0)))
-}
-
-.xp_collection_score <- function(x, kind, matrix, extent, score, by_type = NULL) {
-  if (!is.null(dim(x))) {
-    if (!matrix || !is.matrix(x)) {
-      return(Inf)
-    }
-
-    x <- lapply(seq_len(nrow(x)), function(i) x[i, ])
-  }
-
-  if (!is.null(extent) && length(x) != extent) {
-    return(Inf)
-  }
-
-  if (kind == "numeric") {
-    if (!typeof(x) %in% c("logical", "integer", "double")) {
-      return(Inf)
-    }
-  } else if (typeof(x) != kind) {
-    return(Inf)
-  }
-
-  if (!is.null(by_type) && !is.object(x)) {
-    # The element cost depends on the type alone, so one lookup stands for every element.
-    # NA elements are rejected by the element scorer, so they take the slow path.
-    if (length(x) == 0L) {
-      return(0)
-    }
-
-    if (typeof(x) != "double" && !anyNA(x) ||
-        typeof(x) == "double" && !any(is.na(x) & !is.nan(x))) {
-      return(by_type[[typeof(x)]])
-    }
-  }
-
-  max(c(0, vapply(x, score, 0)))
 }

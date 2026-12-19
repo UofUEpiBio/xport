@@ -18,11 +18,6 @@ type cell =
   | Check_float32
   | Reject
 
-type result_plan =
-  { native : native
-  ; check : range option
-  }
-
 let all_dtypes = [ Bool; I8; I16; I32; I64; U8; U16; U32; U64; F32; F64 ]
 let two53 = 1 lsl 53
 
@@ -60,14 +55,6 @@ let argument native dtype =
     (match integer_range d with
      | Some r -> Float_to_int r
      | None -> Reject)
-;;
-
-let result = function
-  | Bool -> { native = Logical; check = None }
-  | I8 | I16 | U8 | U16 -> { native = Int32; check = None }
-  | I32 -> { native = Int32; check = Some int32_values }
-  | U32 | F32 | F64 -> { native = Float64; check = None }
-  | (I64 | U64) as d -> { native = Float64; check = integer_range d }
 ;;
 
 let in_range { lo; hi } v = compare ((v - lo) lxor min_int) ((hi - lo) lxor min_int) <= 0

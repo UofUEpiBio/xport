@@ -13,9 +13,9 @@
 #include "consume/contract.hpp"
 #include "contracts/engine.hpp"
 #include "direction/contract.hpp"
+#include "emission/export_emit.hpp"
 #include "emission/gad_emit.hpp"
 #include "emission/plan.hpp"
-#include "emission/shim_emit.hpp"
 #include "emission/symbol.hpp"
 #include "emission/tar.hpp"
 #include "exception/contract.hpp"
@@ -119,19 +119,19 @@ TEST_CASE("symbol") {
 	const Function other = m.function("add", {"m"}, {Model::use(m.f64)}, m.f64);
 	const Function by_ref = m.function("add", {"m"}, {Model::use(m.f64, Form::ConstLRef)}, m.f64);
 	CHECK_FOR("canonical signature", canonical_signature(m.e, add) == "m::add(f64,f64)->f64");
-	const std::string s = shim_symbol("toy", m.e, add);
+	const std::string s = export_symbol("toy", m.e, add);
 	CHECK_FOR("symbol shape",
 		  s.starts_with("xp_toy__m_add__") && s.size() == std::string("xp_toy__m_add__").size() + 8);
-	CHECK_FOR("the signature is part of the symbol", s != shim_symbol("toy", m.e, other));
+	CHECK_FOR("the signature is part of the symbol", s != export_symbol("toy", m.e, other));
 	CHECK_FOR("how a parameter is passed is too",
-		  shim_symbol("toy", m.e, other) != shim_symbol("toy", m.e, by_ref));
+		  export_symbol("toy", m.e, other) != export_symbol("toy", m.e, by_ref));
 	// `a::b_c` and `a_b::c` flatten alike but must not collide
 	CHECK_FOR("flattened names still differ by hash",
-		  shim_symbol("t", m.e, m.function("b_c", {"a"}, {}, m.unit)) !=
-		      shim_symbol("t", m.e, m.function("c", {"a_b"}, {}, m.unit)));
+		  export_symbol("t", m.e, m.function("b_c", {"a"}, {}, m.unit)) !=
+		      export_symbol("t", m.e, m.function("c", {"a_b"}, {}, m.unit)));
 	std::set<std::string> seen;
 	for (int type : {m.f64, m.i32, m.boolean, m.str}) {
-		seen.insert(shim_symbol("t", m.e, m.function("f", {}, {Model::use(type)}, m.unit)));
+		seen.insert(export_symbol("t", m.e, m.function("f", {}, {Model::use(type)}, m.unit)));
 	}
 
 	CHECK_FOR("every parameter type gives a different symbol", seen.size() == 4);
@@ -141,8 +141,8 @@ TEST_CASE("symbol") {
 	setter.kind = FunctionKind::Setter;
 	method.kind = FunctionKind::Method;
 	CHECK_FOR("getter, setter and method have different symbols",
-		  std::set<std::string>{shim_symbol("t", m.e, getter), shim_symbol("t", m.e, setter),
-					shim_symbol("t", m.e, method)}
+		  std::set<std::string>{export_symbol("t", m.e, getter), export_symbol("t", m.e, setter),
+					export_symbol("t", m.e, method)}
 			  .size() == 3);
 }
 
@@ -165,7 +165,7 @@ TEST_CASE("overload order") {
 
 		const auto selection = select(opts, std::move(model));
 		auto plan = make_plan(opts, selection);
-		CHECK_FOR("same-width overloads have distinct shim symbols", plan.has_value());
+		CHECK_FOR("same-width overloads have distinct export symbols", plan.has_value());
 		if (!plan) {
 			return;
 		}
@@ -361,11 +361,11 @@ TEST_CASE("gad") {
 	}
 
 	const gad::Api &api = (*graph)[graph->root()];
-	CHECK_FOR("api header", api.library == "toy" && api.shim_header == "xp_toy.h" && api.functions.size() == 3);
+	CHECK_FOR("api header", api.library == "toy" && api.export_header == "xp_toy.h" && api.functions.size() == 3);
 	CHECK_FOR("f64, i32 and void are one node each, shared by every use", api.types.size() == 3);
 	const gad::Function &add = (*graph)[api.functions[0]];
 	CHECK_FOR("add: symbol is data, its three f64 uses share a node",
-		  add.name == "add" && add.shim_symbol == plan.symbols[0] && add.params.size() == 2 &&
+		  add.name == "add" && add.export_symbol == plan.symbols[0] && add.params.size() == 2 &&
 		      add.params[0].ty.ty == add.params[1].ty.ty && add.params[0].ty.ty == add.ret.ty);
 	CHECK_FOR("origin", add.origin.decided_by == gad::Decider::Inferred && add.origin.loc == "toy.h:3");
 	CHECK_FOR("every use carries its access and the reason",
@@ -434,7 +434,7 @@ TEST_CASE("config") {
 	CHECK_FOR("a bad document is an error", !bad && bad.error().find("invalid") != std::string::npos);
 }
 
-TEST_CASE("shim") {
+TEST_CASE("export shim") {
 	Model m;
 	m.function("add", {"m"}, {Model::use(m.f64), Model::use(m.f64)}, m.f64);
 	m.function("count", {}, {}, m.i32);
@@ -481,10 +481,31 @@ TEST_CASE("shim") {
 	CHECK_FOR("a string result is built in a box the consumer releases",
 		  cpp.find("*out = strings.copy(::greet(std::as_const(p0)));") != std::string::npos &&
 		      cpp.find("*release = xport::release_of(std::move(box));") != std::string::npos);
-	const auto files = shim_files(plan);
+	const auto files = export_files(plan);
 	CHECK_FOR("the frontend emits layer 2 and layer 1 only: the runtime headers are "
 		  "the driver's",
 		  files.size() == 2 && files[0].path == "xp_toy.h" && files[1].path == "xp_toy.cpp");
+}
+
+TEST_CASE("export shim enforces constraints") {
+	Model m;
+	TypeUse argument = Model::use(m.i32);
+	argument.constraints.push_back({ConstraintKind::Min, {"1"}, RepresentationSource::Inferred, "the minimum"});
+	TypeUse result = Model::use(m.i32);
+	result.constraints.push_back({ConstraintKind::Max, {"9"}, RepresentationSource::Inferred, "the maximum"});
+	Function &f = m.function("bounded", {}, {argument}, m.i32);
+	f.ret = result;
+	const Options o = options();
+	Selection s = select(o, std::move(m.e));
+	infer(s.model);
+	const Plan plan = plan_of(o, s);
+	const std::string name = s.model.functions[0].params[0].name;
+	const std::string cpp = layer1_source(plan);
+	CHECK_FOR("the check is not behind a macro", cpp.find("XPORT_CHECKED") == std::string::npos);
+	CHECK_FOR("an argument violation names the parameter",
+		  cpp.find("XP_ERR_CONSTRAINT, \"violates the minimum\", \"" + name + "\"") != std::string::npos);
+	CHECK_FOR("a result violation says it is the result",
+		  cpp.find("XP_ERR_RESULT_CONSTRAINT, \"violates the maximum\", \"result\"") != std::string::npos);
 }
 
 TEST_CASE("exception") {
@@ -503,7 +524,7 @@ TEST_CASE("exception") {
 			   "::lib::Base>(err, { \"lib::Specific\", \"lib::Base\" }") != std::string::npos);
 	CHECK_FOR("no RTTI requirement unless asked for", cpp.find("#error") == std::string::npos);
 	o.exception_names = ExceptionNames::Rtti;
-	CHECK_FOR("rtti mode refuses a shim compiled without RTTI",
+	CHECK_FOR("rtti mode refuses an export shim compiled without RTTI",
 		  layer1_source(plan_of(o, s)).find("#error") != std::string::npos);
 	auto cbor = build_gad_cbor(plan);
 	auto graph = gad::Graph::of_cbor(cbor.value_or(""));
@@ -600,7 +621,7 @@ TEST_CASE("pointer") {
 	CHECK_FOR("writable pointers in one value must say whether they alias",
 		  mentions(refusal(nested, "extent:one,lifetime:call"), "missing pointer fact 'alias'"));
 	CHECK_FOR("alias:unique is accepted", refusal(nested, "extent:one,lifetime:call,alias:unique").empty());
-	CHECK_FOR("alias:identity is refused until the shim can honor it",
+	CHECK_FOR("alias:identity is refused until the export shim can honor it",
 		  mentions(refusal(nested, "extent:one,lifetime:call,alias:identity"), "alias:identity"));
 	nested.pointee_const = true;
 	CHECK_FOR("read-only pointers cannot alias observably", refusal(nested, "extent:one,lifetime:call").empty());

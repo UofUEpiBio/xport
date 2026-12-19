@@ -44,6 +44,7 @@ node Type = { kind : TypeKind, display : String, c_name : String }
 
 data Layout = Copy | View
 data Constraint = Min String | Max String | OneOf (List String) | NonEmpty | Length String String | Finite | NonNull
+-- the export shim enforces these on every call; consumers need not check them
 data ConstraintFact = { test : Constraint, why : Fact }
 data InvocationContext = CallingThread | AnyThread
 data Invocation = { context : InvocationContext, why : Fact }
@@ -74,7 +75,7 @@ data FunctionKind =
 node Function = {
   name : String,
   scope : List String,
-  shim_symbol : String,
+  export_symbol : String,
   kind : FunctionKind,
   params : List Param,
   ret : TypeUse,
@@ -101,7 +102,7 @@ node Class = {
 
 node Api = {
   library : String,
-  shim_header : String,
+  export_header : String,
   types : List (Ref Type),
   enums : List (Ref Enum),
   structs : List (Ref Struct),

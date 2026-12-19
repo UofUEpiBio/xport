@@ -526,7 +526,7 @@ std::expected<std::string, std::string> build_gad_cbor(const Plan &plan) {
 	}
 
 	b.define_api(std::move(api_ticket),
-		     gad::Api{options.library, shim_header_name(options.library), type_refs, std::move(enums),
+		     gad::Api{options.library, export_header_name(options.library), type_refs, std::move(enums),
 			      std::move(structs), class_refs, std::move(free_functions)});
 
 	auto cbor = b.finish_cbor(api);

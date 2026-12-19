@@ -8,6 +8,8 @@ let internal =
   ; "gad"
   ; "xport"
   ; "xport_driver"
+  ; "xport_lang"
+  ; "xport_backend_common"
   ; "xport_backend_r"
   ; "xport_backend_dot"
   ]
@@ -22,7 +24,9 @@ let allowed =
   ; "gad", [ "gdecl_rt" ]
   ; "xport_driver", [ "gad"; "gdecl_rt"; "xport_backend_r"; "xport_backend_dot" ]
   ; "xport", [ "xport_driver"; "gad"; "gdecl_rt"; "xport_backend_r"; "xport_backend_dot" ]
-  ; "xport_backend_r", [ "gad"; "gdecl_rt" ]
+  ; "xport_lang", []
+  ; "xport_backend_common", [ "gad"; "xport_lang" ]
+  ; "xport_backend_r", [ "gad"; "gdecl_rt"; "xport_backend_common"; "xport_lang" ]
   ; "xport_backend_dot", [ "gad" ]
   ; "testkit_qc", []
   ]

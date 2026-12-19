@@ -11,8 +11,8 @@ const char *dtype_name(Dtype d); // "i32", "f64", ...
 
 std::string canonical_signature(const Extraction &model, const Function &f);
 
-std::string shim_symbol(const std::string &library, const Extraction &model, const Function &f,
-			bool disambiguate = false);
+std::string export_symbol(const std::string &library, const Extraction &model, const Function &f,
+			  bool disambiguate = false);
 
 std::string type_symbol(const std::string &library, const ClassDecl &c);
 

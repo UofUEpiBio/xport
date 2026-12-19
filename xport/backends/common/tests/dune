@@ -1,0 +1,12 @@
+(library
+ (name xport_backend_common_tests)
+ (libraries
+  testkit_qc
+  xport_backend_common
+  gad
+  base
+  base_quickcheck
+  sexplib0)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane)))

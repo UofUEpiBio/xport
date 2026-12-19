@@ -20,7 +20,7 @@ xport_test(xport-unit-tests unit.cpp contract_properties.cpp)
 
 xport_test(xport-frontend-tests
   inference_test.cpp pointer_test.cpp ownership_test.cpp callback_test.cpp parameter_test.cpp directive_test.cpp
-  shim_test.cpp cli_test.cpp)
+  export_test.cpp cli_test.cpp)
 target_link_libraries(xport-frontend-tests PRIVATE xport_ast)
 add_dependencies(xport-frontend-tests xport-frontend-cxx)
 target_compile_definitions(xport-frontend-tests PRIVATE

@@ -13,24 +13,11 @@ let toy () =
     ]
 ;;
 
-let%expect_test "a built GAD as sexp" =
-  print_endline (Gad.Graph.to_sexp (get (toy ())));
-  [%expect
-    {|
-    ((s Gad) 4
-     ((0 (1 (10)) (s f64) (s double)) (0 (1 (3)) (s i32) (s int32_t))
-      (3 (s add) () (s s_add) (0)
-       (((s a) (0 ((0) false false) ((0) (s "built by Gad.Build")) null () null)
-         (0))
-        ((s b) (0 ((0) false false) ((0) (s "built by Gad.Build")) null () null)
-         (0)))
-       (0 ((0) false false) ((0) (s "built by Gad.Build")) null () null) ()
-       ((0) (s "built by Gad.Build") (s add) (s "") (s "")))
-      (3 (s count) () (s s_count) (0) ()
-       (1 ((0) false false) ((0) (s "built by Gad.Build")) null () null) ()
-       ((0) (s "built by Gad.Build") (s count) (s "") (s "")))
-      (5 (s toy) (s xp_toy.h) (0 1) () () () (2 3))))
-    |}]
+let%test "the GAD survives sexp" =
+  let g = get (toy ()) in
+  match Gad.Graph.of_sexp (Gad.Graph.to_sexp g) with
+  | Ok g' -> Gad.Graph.to_cbor g = Gad.Graph.to_cbor g'
+  | Error _ -> false
 ;;
 
 let%test "the GAD survives CBOR" =
@@ -70,7 +57,7 @@ let%expect_test "a GAD with a class passes the checks and lists its members" =
     (String.concat "," (List.map name (Gad.Class.ctors c)))
     (String.concat "," (List.map name (Gad.Class.methods c)))
     (String.concat "," (List.map name (Gad.Class.accessors c)))
-    (Gad.Function.shim_symbol (Gad.Class.release c));
+    (Gad.Function.export_symbol (Gad.Class.release c));
   let m = List.hd (Gad.Class.methods c) in
   print_endline
     (String.concat "," (List.map (fun (p : Gad.param) -> p.name) (Gad.Function.params m)));

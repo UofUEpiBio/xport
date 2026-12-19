@@ -11,9 +11,9 @@
 #include "api/select.hpp"
 #include "ast/extract.hpp"
 #include "config/options.hpp"
+#include "emission/export_emit.hpp"
 #include "emission/gad_emit.hpp"
 #include "emission/plan.hpp"
-#include "emission/shim_emit.hpp"
 #include "emission/tar.hpp"
 
 namespace {
@@ -136,7 +136,7 @@ int main(int argc, char **argv) {
 		return EXIT_FAILURE;
 	}
 
-	auto tar = xport::write_tar(xport::shim_files(*plan));
+	auto tar = xport::write_tar(xport::export_files(*plan));
 	if (!tar) {
 		say(stderr, "%s", tar.error().c_str());
 		return EXIT_FAILURE;

@@ -121,7 +121,7 @@ TEST_CASE("R can't take callbacks from other threads") {
 	CHECK_FALSE(contains(wrappers, "each_configured"));
 }
 
-TEST_CASE("--header writes the GAD and shim and warns about skips") {
+TEST_CASE("--header writes the GAD and export shim and warns about skips") {
 	const Scratch scratch;
 	const std::string gad = scratch.path("mixed.gad");
 	const Output generated =

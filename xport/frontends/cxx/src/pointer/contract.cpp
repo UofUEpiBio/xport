@@ -207,7 +207,7 @@ void add_constraints(contracts::SchemaBuilder<PointerSite> &out) {
 
 	add("identity-aliasing-is-unsupported", [](const PointerSite &site, const Stated &s) -> Complaint {
 		if (s.is_writable() && site.nested && s.alias == Aliasing::Identity) {
-			return "alias:identity is not supported yet (the shim cannot share "
+			return "alias:identity is not supported yet (the export shim cannot share "
 			       "pointee "
 			       "slots)";
 		}

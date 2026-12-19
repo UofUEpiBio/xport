@@ -1,7 +1,15 @@
+module Kinds = Xport_backend_common.Kinds
+module Naming = Xport_backend_common.Naming
+module Select = Xport_backend_common.Select
+module Operators = Xport_backend_common.Operators
+module Overload = Xport_backend_common.Overload
 module Names = R_names
-module Glue = R_glue
+module Shim = R_shim
 module Wrappers = R_wrappers
 module Types = R_types
+module Target = R_target
+module Marshal = R_marshal
+module Profile = R_profile
 open Gad
 
 type output =
@@ -15,13 +23,6 @@ type options =
   }
 
 let defaults = { s3_structs = false; custom_print = [] }
-
-type klass =
-  { cls : Class.t
-  ; ctors : Function.t list
-  ; methods : Function.t list
-  ; accessors : Function.t list
-  }
 
 let namespace ~library ~exports ~print_structs ~operator_classes =
   let exports =
@@ -47,201 +48,36 @@ useDynLib(%{Names.r_code library}, .registration = TRUE)
 %{exports}%{print_methods}%{ops_methods}|}
 ;;
 
-let member_problem ~taken f =
-  let name = Function.name f in
-  if List.mem name Wrappers.r6_reserved
-  then Some (Printf.sprintf "%s is a name R6 reserves" name)
-  else if List.mem name taken
-  then Some (Printf.sprintf "two members of the class are called %s" name)
-  else None
+let naming : Xport_backend_common.Naming.t =
+  { flatten = Names.r_object; reserved_members = Wrappers.r6_reserved; reserved_by = "R6" }
 ;;
 
 let generate ?(options = defaults) (g : Graph.t) : (output, string) result =
   let api = Graph.root g in
   let library = Api.library api
-  and shim_header = Api.shim_header api in
-  let warnings = ref [] in
-  let skip f reason =
-    warnings := Printf.sprintf "skipped %s: %s" (Names.function_label f) reason :: !warnings
-  in
-  let keep f =
-    match Names.function_problem f with
-    | Some reason ->
-      skip f reason;
-      false
-    | None -> true
-  in
-  let taken = Hashtbl.create 16 in
-  let claim name =
-    if Hashtbl.mem taken name
-    then false
-    else (
-      Hashtbl.add taken name ();
-      true)
-  in
-  let functions =
-    Api.functions api
-    |> List.filter keep
-    |> Wrappers.groups Names.function_label
-    |> List.concat_map (function
-      | [] -> []
-      | f :: _ as group ->
-        if claim (Names.r_function f)
-        then group
-        else (
-          List.iter
-            (fun f ->
-               skip
-                 f
-                 (Printf.sprintf
-                    "another declaration is already called %s in R"
-                    (Names.r_function f)))
-            group;
-          []))
-  in
-  let classes =
-    List.filter_map
-      (fun c ->
-         if not (claim (Names.r_class c))
-         then (
-           warnings
-           := Printf.sprintf
-                "skipped class %s: another declaration is already called %s in R"
-                (Names.qualified (Class.scope c) (Class.name c))
-                (Names.r_class c)
-              :: !warnings;
-           None)
-         else (
-           let taken_names = ref [] in
-           let member f =
-             keep f
-             &&
-             match member_problem ~taken:!taken_names f with
-             | Some reason ->
-               skip f reason;
-               false
-             | None ->
-               taken_names := Function.name f :: !taken_names;
-               true
-           in
-           let ctors = List.filter keep (Class.ctors c) in
-           let methods =
-             Class.methods c
-             |> List.filter keep
-             |> Wrappers.groups Function.name
-             |> List.concat_map (function
-               | f :: _ as group when member f -> group
-               | _ -> [])
-           in
-           let getters =
-             List.filter
-               (fun f ->
-                  match Function.kind f with
-                  | Getter _ -> true
-                  | _ -> false)
-               (Class.accessors c)
-           in
-           let accessors =
-             List.concat_map
-               (fun getter ->
-                  if member getter
-                  then
-                    getter
-                    :: List.filter
-                         (fun f ->
-                            (match Function.kind f with
-                             | Setter _ -> true
-                             | _ -> false)
-                            && Function.name f = Function.name getter
-                            && keep f)
-                         (Class.accessors c)
-                  else [])
-               getters
-           in
-           Some { cls = c; ctors; methods; accessors }))
-      (Api.classes api)
-  in
-  let emitted = functions @ List.concat_map (fun k -> k.ctors @ k.methods @ k.accessors) classes in
-  let classes_by_id = Hashtbl.create (List.length classes) in
-  let inherited_cache = Hashtbl.create (List.length classes) in
-  List.iter (fun k -> Hashtbl.add classes_by_id (Class.node_id k.cls) k) classes;
-  let rec inherited k =
-    let key = Class.node_id k.cls in
-    match Hashtbl.find_opt inherited_cache key with
-    | Some members -> members
-    | None ->
-      let members = visible_members k in
-      Hashtbl.add inherited_cache key members;
-      members
-  and visible_members k =
-    let own = k.methods @ k.accessors in
-    let bases =
-      Class.bases k.cls
-      |> List.filter_map (fun c -> Hashtbl.find_opt classes_by_id (Class.node_id c))
-      |> List.map inherited
-    in
-    let names members = List.map Function.name members |> List.sort_uniq String.compare in
-    let legal f =
-      match Function.params f with
-      | { ty = { ty; _ }; _ } :: _ ->
-        (match R_kind.kind ty with
-         | Handle owner -> List.exists (Class.equal owner) (Class.upcasts k.cls)
-         | _ -> false)
-      | _ -> false
-    in
-    let inherited name =
-      let group members = List.filter (fun f -> Function.name f = name) members in
-      let groups =
-        List.filter_map
-          (fun members ->
-             match group members with
-             | [] -> None
-             | fs -> Some fs)
-          bases
-      in
-      let symbols fs = List.sort String.compare (List.map Function.shim_symbol fs) in
-      match groups with
-      | first :: rest when List.for_all (fun fs -> symbols fs = symbols first) rest ->
-        List.filter legal first
-      | _ -> []
-    in
-    let own_names = names own in
-    own
-    @ List.concat_map
-        inherited
-        (List.filter (fun name -> not (List.mem name own_names)) (names (List.concat bases)))
-  in
-  let wrapper_classes =
-    List.map
-      (fun k ->
-         let members = inherited k in
-         let methods, accessors =
-           List.partition
-             (fun f ->
-                match Function.kind f with
-                | Getter _ | Setter _ -> false
-                | _ -> true)
-             members
-         in
-         k.cls, k.ctors, methods, accessors)
-      classes
-  in
-  let qualified s = Names.qualified (Struct.scope s) (Struct.name s) in
+  and export_header = Api.export_header api in
+  let selected = Select.run R_profile.profile naming g in
+  let warnings = ref (List.rev selected.warnings) in
+  let claim = Naming.Claims.claim selected.claims in
+  let functions = selected.functions in
+  let classes = selected.classes in
+  let emitted = selected.emitted in
+  let qualified s = Naming.qualified (Struct.scope s) (Struct.name s) in
   let matches_struct name s = qualified s = name || (Struct.origin s).source_name = name in
   let structs =
     if options.s3_structs
     then
       List.filter_map
         (fun ty ->
-           match R_kind.kind ty with
-           | Struct s when R_kind.contains_value_handles ty ->
+           match Kinds.kind ty with
+           | Struct s when Kinds.contains_value_handles ty ->
              warnings
              := Printf.sprintf
                   "skipped S3 constructor for %s: its fields contain class handles"
                   (qualified s)
                 :: !warnings;
              None
-           | Struct s when Names.type_problem ty = None -> Some (s, ty)
+           | Struct s when R_profile.type_problem ty = None -> Some (s, ty)
            | _ -> None)
         (Api.types api)
     else []
@@ -270,15 +106,15 @@ let generate ?(options = defaults) (g : Graph.t) : (output, string) result =
   let exports =
     List.map
       (fun group -> Names.r_function (List.hd group))
-      (Wrappers.groups Names.r_function functions)
-    @ List.map (fun k -> Names.r_class k.cls) classes
+      (Overload.groups Names.r_function functions)
+    @ List.map (fun (k : Select.klass) -> Names.r_class k.cls) classes
     @ List.map (fun (s, _) -> Names.r_struct s) structs
   in
   let operator_classes =
     List.filter_map
-      (fun (c, _, methods, _) ->
-         if Wrappers.operators methods = [] then None else Some (Names.r_class c))
-      wrapper_classes
+      (fun (v : Select.view) ->
+         if Operators.of_methods v.view_methods = [] then None else Some (Names.r_class v.owner))
+      selected.views
   in
   if problems <> []
   then Error (String.concat "; " problems)
@@ -287,15 +123,15 @@ let generate ?(options = defaults) (g : Graph.t) : (output, string) result =
       { files =
           [ "NAMESPACE", namespace ~library ~exports ~print_structs ~operator_classes
           ; ( "R/" ^ library ^ ".R"
-            , Wrappers.generate ~library ~functions ~classes:wrapper_classes ~structs ~print_structs
+            , Wrappers.generate ~library ~functions ~classes:selected.views ~structs ~print_structs
             )
-          ; ( "src/" ^ library ^ "_glue.c"
-            , Glue.generate
+          ; ( "src/" ^ library ^ "_shim.c"
+            , Shim.generate
                 ~library
-                ~shim_header
+                ~export_header
                 ~types:(Api.types api)
                 ~functions:emitted
-                ~classes:(List.map (fun k -> k.cls) classes)
+                ~classes:(List.map (fun (k : Select.klass) -> k.cls) classes)
                 ~structs )
           ]
       ; warnings = List.rev !warnings

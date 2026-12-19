@@ -17,7 +17,7 @@ let toy_gad () =
                  ~ret:(Gad.Build.Scalar F64)
                  [ Gad.Build.param "a" (Gad.Build.Scalar F64) ])
               with
-              shim_symbol = "xp_toy__m_add__1"
+              export_symbol = "xp_toy__m_add__1"
             }
           ]))
 ;;
@@ -133,23 +133,23 @@ let%expect_test "the whole driver: config, fake frontend, R backend, one determi
   Printf.printf "deterministic: %b\n" (out = ok (Gen.run enabled));
   let clash = ok (Tar.write [ { Tar.path = "NAMESPACE"; contents = "" } ]) in
   let exe = fake_frontend ~dir ~gad_cbor:(Gad.Graph.to_cbor (toy_gad ())) ~tar:clash ~exit_code:0 in
-  (match Gen.run (options ~set:[ "output.shim_dir=r" ] exe) with
+  (match Gen.run (options ~set:[ "output.export_dir=r" ] exe) with
    | Ok _ -> ()
    | Error e -> print_endline e);
   ignore (Sys.command ("rm -rf " ^ sh_quote dir));
   [%expect
     {|
+    export/xp_toy.h
     gad.cbor
     gad.sexp
     r/NAMESPACE
     r/R/00-xport-runtime.R
     r/R/toy.R
-    r/src/toy_glue.c
-    runtime/xport.h
+    r/src/toy_shim.c
+    runtime/export/xport.h
+    runtime/export/xport_cxx.hpp
+    runtime/import/xport_r.h
     runtime/xport_abi.h
-    runtime/xport_cxx.hpp
-    runtime/xport_r.h
-    shim/xp_toy.h
     xport.toml
     deterministic: true
     path collision: r/NAMESPACE is produced twice
@@ -166,7 +166,7 @@ let%expect_test "explain prints a function's signature and who decided it" =
     {|
     m::add
       kind: free function
-      shim symbol: xp_toy__m_add__1
+      export symbol: xp_toy__m_add__1
       source: m::add
       decided by: inferred (built by Gad.Build)
       throws: no nameable std::exception type found

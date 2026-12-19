@@ -23,8 +23,8 @@ let%expect_test
   =
   show
     (resolve
-       ~text:(toml_ok ^ "flags = [\"-Ivendor\"]\n[output]\nshim_dir = \"s\"\n")
-       ~set:[ "output.shim_dir=cli_shim"; "input.flags+=-DX"; "output.emit_gad=true" ]
+       ~text:(toml_ok ^ "flags = [\"-Ivendor\"]\n[output]\nexport_dir = \"s\"\n")
+       ~set:[ "output.export_dir=cli_export"; "input.flags+=-DX"; "output.emit_gad=true" ]
        ());
   [%expect
     {|
@@ -39,7 +39,7 @@ let%expect_test
     frontend.cxx.profile = "modern"  # default
     backend.name = "r"  # default
     backend.r.value_classes = "list"  # default
-    output.shim_dir = "cli_shim"  # command line
+    output.export_dir = "cli_export"  # command line
     output.runtime_dir = "runtime"  # default
     output.allow_partial = false  # default
     output.emit_gad = true  # command line
@@ -79,7 +79,7 @@ let%expect_test "the command line wins over the config, for every kind of key" =
     frontend.cxx.profile = "modern"  # default
     backend.name = "r"  # command line
     backend.r.value_classes = "list"  # default
-    output.shim_dir = "shim"  # default
+    output.export_dir = "export"  # default
     output.runtime_dir = "runtime"  # default
     output.allow_partial = false  # default
     output.emit_gad = true  # command line
@@ -273,7 +273,7 @@ let%test_unit "the printed settings resolve to the same values" =
              ~set:
                ([ "library.name=lib" ]
                 @ List.map (fun f -> "input.flags+=" ^ f) flags
-                @ [ "output.shim_dir=" ^ name_tail ])
+                @ [ "output.export_dir=" ^ name_tail ])
              ())
       in
       let again =
@@ -289,7 +289,7 @@ let%test_unit "the printed settings resolve to the same values" =
         not
           (same "library.name"
            && same "input.header"
-           && same "output.shim_dir"
+           && same "output.export_dir"
            && Options.strings o "input.flags" = Options.strings again "input.flags")
       then failwith "round trip differs")
 ;;
@@ -300,7 +300,7 @@ let%expect_test "help lists every key with its type and default" =
     {|
     rule                           array of tables        declaration directives (TOML array of tables)
     instantiate                    array of tables        class and function templates to instantiate (TOML array of tables)
-    library.name                   string                 names the shim files and the consumer library; a letter, then letters, digits, _ or .
+    library.name                   string                 names the export shim files and the consumer library; a letter, then letters, digits, _ or .
     input.header                   path                   the provider's header (single-header mode); one of header / compile_commands
     input.compile_commands         path                   a compile_commands.json; one of header / compile_commands
     input.flags                    list of strings        extra compiler flags [default []]
@@ -308,7 +308,7 @@ let%expect_test "help lists every key with its type and default" =
     input.exclude_namespaces       list of strings        namespaces whose declarations are left out [default ["detail", "internal"]]
     frontend.name                  cxx                    the provider-side frontend [default "cxx"]
     frontend.exe                   program                the frontend executable (a path, or a name looked up on PATH) [default "xport-frontend-cxx"]
-    frontend.cxx.exception_names   hardcoded | prefer-hardcoded | prefer-rtti | rtti where the shim takes a provider exception's type name from: hardcoded (the GAD's names, no RTTI code), prefer-hardcoded (RTTI only when just std::exception matched), prefer-rtti, rtti (a shim compiled without RTTI is an error) [default "prefer-hardcoded"]
+    frontend.cxx.exception_names   hardcoded | prefer-hardcoded | prefer-rtti | rtti where the export shim takes a provider exception's type name from: hardcoded (the GAD's names, no RTTI code), prefer-hardcoded (RTTI only when just std::exception matched), prefer-rtti, rtti (an export shim compiled without RTTI is an error) [default "prefer-hardcoded"]
     frontend.cxx.identity_types    list of strings        qualified C++ records to expose as handles
     frontend.cxx.value_types       list of strings        qualified C++ aggregates to expose as values
     frontend.cxx.value_projections list of strings        value conversions of the form CLASS=EXTRACT[,RECONSTRUCT]
@@ -327,9 +327,9 @@ let%expect_test "help lists every key with its type and default" =
     backend.name                   r | dot                the output backend [default "r"]
     backend.r.value_classes        list | s3              R representation for value records [default "list"]
     backend.r.custom_print         list of strings        qualified value records whose S3 print method is supplied by the package
-    output.shim_dir                string                 archive directory for the frontend's files [default "shim"]
-    output.runtime_dir             string                 archive directory for the runtime library [default "runtime"]
-    output.backend_dir             string                 archive directory for the backend's files (default: the backend's own)
+    output.export_dir              string                 archive directory for the export shim [default "export"]
+    output.runtime_dir             string                 archive directory for the runtime library; export/ and import/ hold each side's runtime [default "runtime"]
+    output.import_dir              string                 archive directory for the import shim and binding (default: the backend's own)
     output.allow_partial           true or false          warn about unsupported declarations and generate the remaining bindings [default false]
     output.emit_gad                true or false          also put gad.cbor and gad.sexp in the archive [default false]
     output.emit_config             true or false          also put the resolved settings in the archive as xport.toml [default false]

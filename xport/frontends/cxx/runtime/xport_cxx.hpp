@@ -46,6 +46,7 @@ enum class NameSource {
 struct Failure {
 	xp_error_kind kind;
 	std::string message;
+	std::string subject = {};
 };
 
 namespace detail {
@@ -90,7 +91,8 @@ template <NameSource Mode, class T> std::string specific_name(const T &e, const 
 #ifdef XPORT_HAVE_RTTI
 		return rtti_name(e) + " (via rtti)";
 #else
-		static_assert(Mode != NameSource::Rtti, "exception_names = rtti needs a shim compiled with RTTI");
+		static_assert(Mode != NameSource::Rtti,
+			      "exception_names = rtti needs an export shim compiled with RTTI");
 		return literal;
 #endif
 	}
@@ -105,7 +107,8 @@ template <NameSource Mode> std::string generic_name(const std::exception &e) {
 		std::string name = rtti_name(e);
 		return Mode == NameSource::PreferHardcoded && name == "std::exception" ? name : name + " (via rtti)";
 #else
-		static_assert(Mode != NameSource::Rtti, "exception_names = rtti needs a shim compiled with RTTI");
+		static_assert(Mode != NameSource::Rtti,
+			      "exception_names = rtti needs an export shim compiled with RTTI");
 		return "std::exception";
 #endif
 	}
@@ -123,9 +126,9 @@ xp_status chain(xp_error **err, const char *const *names, Body &body) {
 		} catch (const T &e) {
 			if constexpr (std::is_convertible_v<const T *, const std::exception *>) {
 				*err = xp_error_new(XP_ERR_EXCEPTION, e.what(),
-						    specific_name<Mode>(e, names[N - 1]).c_str());
+						    specific_name<Mode>(e, names[N - 1]).c_str(), "");
 			} else {
-				*err = xp_error_new(XP_ERR_EXCEPTION, "unknown exception", "");
+				*err = xp_error_new(XP_ERR_EXCEPTION, "unknown exception", "", "");
 			}
 
 			return XP_ERR_EXCEPTION;
@@ -142,13 +145,13 @@ xp_status guard(xp_error **err, std::initializer_list<const char *> names, Body 
 		try {
 			return detail::chain<Mode, std::tuple<Thrown...>, sizeof...(Thrown)>(err, names.begin(), body);
 		} catch (const Failure &f) {
-			*err = xp_error_new(f.kind, f.message.c_str(), "");
+			*err = xp_error_new(f.kind, f.message.c_str(), "", f.subject.c_str());
 			return f.kind;
 		} catch (const std::exception &e) {
-			*err = xp_error_new(XP_ERR_EXCEPTION, e.what(), detail::generic_name<Mode>(e).c_str());
+			*err = xp_error_new(XP_ERR_EXCEPTION, e.what(), detail::generic_name<Mode>(e).c_str(), "");
 			return XP_ERR_EXCEPTION;
 		} catch (...) {
-			*err = xp_error_new(XP_ERR_EXCEPTION, "unknown exception", "");
+			*err = xp_error_new(XP_ERR_EXCEPTION, "unknown exception", "", "");
 			return XP_ERR_EXCEPTION;
 		}
 	} catch (...) {
@@ -668,14 +671,14 @@ namespace detail {
 template <class T> xp_handle make(Slot<T> *slot, const xp_type_info *type) { return xp_handle{slot, type}; }
 
 template <class T> Slot<T> &slot_of(xp_handle h, const xp_type_info *expected) {
+	if (h.ptr == nullptr) {
+		throw Failure{XP_ERR_NULL_DEREF, std::string("the ") + expected->name + " handle is null or released"};
+	}
+
 	if (h.type != expected) {
 		throw Failure{XP_ERR_WRONG_TYPE, std::string("a handle of class ") +
 						     (h.type != nullptr ? h.type->name : "(none)") +
 						     " was passed where " + expected->name + " was expected"};
-	}
-
-	if (h.ptr == nullptr) {
-		throw Failure{XP_ERR_NULL_DEREF, std::string("the ") + expected->name + " handle is null or released"};
 	}
 
 	return *static_cast<Slot<T> *>(h.ptr);

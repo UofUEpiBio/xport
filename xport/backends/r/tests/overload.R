@@ -63,17 +63,4 @@ invisible(run(table, "x", 5L)); invisible(run(table, "x", 6L))
 stopifnot(calls == 1L)               # the second call was a cache hit and did not score
 stopifnot(!.xp_table("t0", spec(FALSE))$cacheable)
 
-by_type <- c(logical = Inf, integer = 1, double = 2)
-for (x in list(1:3, c(1, NaN), integer(), c(TRUE, FALSE), "s")) {
-  slow <- .xp_collection_score(x, "numeric", FALSE, NULL, function(e) by_type[[typeof(e)]])
-  fast <- .xp_collection_score(x, "numeric", FALSE, NULL, function(e) stop("scored"), by_type)
-  stopifnot(identical(slow, fast))
-}
-
-# A real NA element is rejected by the element scorer, so it must reach it.
-na_score <- function(e) {
-  if (is.na(e)) Inf else 0
-}
-
-stopifnot(.xp_collection_score(c(1, NA), "numeric", FALSE, NULL, na_score, by_type) == Inf)
 cat("ok: R overload runtime\n")

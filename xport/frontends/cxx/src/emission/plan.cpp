@@ -5,12 +5,12 @@
 #include <set>
 #include <unordered_map>
 
-#include "emission/shim_emit.hpp"
+#include "emission/export_emit.hpp"
 #include "emission/symbol.hpp"
 
 namespace xport {
 
-std::string shim_header_name(const std::string &library) { return "xp_" + library + ".h"; }
+std::string export_header_name(const std::string &library) { return "xp_" + library + ".h"; }
 
 bool needs_release(Kind kind) {
 	return kind == Kind::String || kind == Kind::Struct || kind == Kind::Optional || kind == Kind::Variant ||
@@ -380,15 +380,15 @@ std::expected<Plan, std::string> make_plan(const Options &options, const Selecti
 
 	std::unordered_map<std::string, size_t> counts;
 	for (const Function &f : model.functions) {
-		++counts[shim_symbol(options.library, model, f)];
+		++counts[export_symbol(options.library, model, f)];
 	}
 
 	std::set<std::string> seen;
 	for (const Function &f : model.functions) {
-		const std::string symbol = shim_symbol(options.library, model, f);
-		plan.symbols.push_back(counts[symbol] > 1 ? shim_symbol(options.library, model, f, true) : symbol);
+		const std::string symbol = export_symbol(options.library, model, f);
+		plan.symbols.push_back(counts[symbol] > 1 ? export_symbol(options.library, model, f, true) : symbol);
 		if (!seen.insert(plan.symbols.back()).second) {
-			return std::unexpected("two functions map to the shim symbol " + plan.symbols.back());
+			return std::unexpected("two functions map to the export symbol " + plan.symbols.back());
 		}
 	}
 
@@ -402,7 +402,7 @@ std::expected<Plan, std::string> make_plan(const Options &options, const Selecti
 		plan.release_symbols.push_back(release + c.name + "__release");
 		for (const std::string &symbol : {plan.type_symbols.back(), plan.release_symbols.back()}) {
 			if (!seen.insert(symbol).second) {
-				return std::unexpected("two classes map to the shim symbol " + symbol);
+				return std::unexpected("two classes map to the export symbol " + symbol);
 			}
 		}
 	}

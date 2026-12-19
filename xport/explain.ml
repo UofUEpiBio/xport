@@ -135,7 +135,7 @@ let describe_function f =
   let b = Buffer.create 256 in
   let p fmt = Printf.ksprintf (Buffer.add_string b) fmt in
   p "%s\n" (function_name f);
-  p "  kind: %s\n  shim symbol: %s\n" (kind_text (Function.kind f)) (Function.shim_symbol f);
+  p "  kind: %s\n  export symbol: %s\n" (kind_text (Function.kind f)) (Function.export_symbol f);
   p
     "  source: %s%s\n  decided by: %s (%s)\n"
     o.source_name
@@ -206,7 +206,7 @@ let describe_class api c =
     (inheritance "bases" (Class.bases c))
     (inheritance "upcasts" (Class.upcasts c))
     (members (Class.ctors c))
-    (Function.shim_symbol (Class.release c))
+    (Function.export_symbol (Class.release c))
     (members (Class.methods c))
     (members (Class.accessors c))
     conversions

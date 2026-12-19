@@ -18,13 +18,6 @@ type cell =
 
 val integer_range : Gad_schema.dtype -> range option
 val argument : native -> Gad_schema.dtype -> cell
-
-type result_plan =
-  { native : native
-  ; check : range option
-  }
-
-val result : Gad_schema.dtype -> result_plan
 val in_range : range -> int -> bool
 val accepts : cell -> float -> bool
 val c_type : Gad_schema.dtype -> string

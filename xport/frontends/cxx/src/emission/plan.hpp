@@ -49,7 +49,7 @@ struct Plan {
 
 std::expected<Plan, std::string> make_plan(const Options &options, const Selection &selection);
 
-std::string shim_header_name(const std::string &library); // "xp_<lib>.h"
+std::string export_header_name(const std::string &library); // "xp_<lib>.h"
 
 bool needs_release(Kind kind);
 

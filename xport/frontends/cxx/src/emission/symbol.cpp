@@ -99,7 +99,7 @@ std::string canonical_signature(const Extraction &model, const Function &f) {
 	return out + ")->" + spelling(model, f.ret);
 }
 
-std::string shim_symbol(const std::string &library, const Extraction &model, const Function &f, bool disambiguate) {
+std::string export_symbol(const std::string &library, const Extraction &model, const Function &f, bool disambiguate) {
 	uint32_t hash = 2166136261u; // FNV-1a
 	std::string signature = canonical_signature(model, f);
 	if (disambiguate) {

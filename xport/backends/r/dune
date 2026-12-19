@@ -1,5 +1,5 @@
 (library
  (name xport_backend_r)
- (libraries gad gdecl_rt)
+ (libraries gad gdecl_rt xport_backend_common xport_lang)
  (preprocess
   (pps ppx_string)))

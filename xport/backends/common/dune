@@ -1,0 +1,3 @@
+(library
+ (name xport_backend_common)
+ (libraries gad xport_lang))

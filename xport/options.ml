@@ -47,7 +47,7 @@ let registry =
   ; key
       "library.name"
       String
-      "names the shim files and the consumer library; a letter, then letters, digits, _ or ."
+      "names the export shim files and the consumer library; a letter, then letters, digits, _ or ."
   ; key
       "input.header"
       Path
@@ -74,9 +74,9 @@ let registry =
       "frontend.cxx.exception_names"
       (Enum [ "hardcoded"; "prefer-hardcoded"; "prefer-rtti"; "rtti" ])
       ~default:(Str "prefer-hardcoded")
-      "where the shim takes a provider exception's type name from: hardcoded (the GAD's names, no \
-       RTTI code), prefer-hardcoded (RTTI only when just std::exception matched), prefer-rtti, \
-       rtti (a shim compiled without RTTI is an error)"
+      "where the export shim takes a provider exception's type name from: hardcoded (the GAD's \
+       names, no RTTI code), prefer-hardcoded (RTTI only when just std::exception matched), \
+       prefer-rtti, rtti (an export shim compiled without RTTI is an error)"
   ; key "frontend.cxx.identity_types" Strings "qualified C++ records to expose as handles"
   ; key "frontend.cxx.value_types" Strings "qualified C++ aggregates to expose as values"
   ; key
@@ -135,16 +135,16 @@ let registry =
       "backend.r.custom_print"
       Strings
       "qualified value records whose S3 print method is supplied by the package"
-  ; key "output.shim_dir" String ~default:(Str "shim") "archive directory for the frontend's files"
+  ; key "output.export_dir" String ~default:(Str "export") "archive directory for the export shim"
   ; key
       "output.runtime_dir"
       String
       ~default:(Str "runtime")
-      "archive directory for the runtime library"
+      "archive directory for the runtime library; export/ and import/ hold each side's runtime"
   ; key
-      "output.backend_dir"
+      "output.import_dir"
       String
-      "archive directory for the backend's files (default: the backend's own)"
+      "archive directory for the import shim and binding (default: the backend's own)"
   ; key
       "output.allow_partial"
       Bool

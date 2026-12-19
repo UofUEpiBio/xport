@@ -1,5 +1,5 @@
 let ( let* ) = Result.bind
-let cxx_frontend_runtime = [ "xport.h"; "xport_abi.h"; "xport_cxx.hpp" ]
+let export_runtime = [ "xport.h"; "xport_cxx.hpp" ]
 
 let run o =
   let* config = Options.to_config o in
@@ -33,7 +33,10 @@ let run o =
          ^ String.concat "\n  " warnings
          ^ "\nUse --set output.allow_partial=true to generate partial bindings.")
   in
-  let* runtime = Runtime.files (cxx_frontend_runtime @ backend.runtime) in
+  let* abi = Runtime.files [ "xport_abi.h" ] in
+  let* export_runtime = Runtime.files export_runtime in
+  let* import_runtime = Runtime.files backend.runtime in
+  let runtime_dir = Options.string o "output.runtime_dir" in
   let extra =
     (if Options.bool o "output.emit_gad"
      then
@@ -48,9 +51,11 @@ let run o =
   in
   let* entries =
     Tar.mux
-      [ Options.string o "output.shim_dir", frontend.files
-      ; Option.value ~default:backend.dir (Options.string_opt o "output.backend_dir"), backend_files
-      ; Options.string o "output.runtime_dir", runtime
+      [ Options.string o "output.export_dir", frontend.files
+      ; Option.value ~default:backend.dir (Options.string_opt o "output.import_dir"), backend_files
+      ; runtime_dir, abi
+      ; runtime_dir ^ "/export", export_runtime
+      ; runtime_dir ^ "/import", import_runtime
       ; "", extra
       ]
   in

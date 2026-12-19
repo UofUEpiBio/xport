@@ -37,6 +37,10 @@ XP_R_UNUSED static const char *xp_r_kind_name(xp_status status) {
 		return "wrong_type";
 	case XP_ERR_UNSUPPORTED:
 		return "unsupported";
+	case XP_ERR_CONSTRAINT:
+		return "constraint";
+	case XP_ERR_RESULT_CONSTRAINT:
+		return "result_constraint";
 	case XP_OK:
 		break;
 	}
@@ -74,30 +78,103 @@ XP_R_UNUSED static void xp_r_stop(SEXP cond) {
 	Rf_error("xport: stop() returned");
 }
 
-typedef struct xp_r_shim_error {
+typedef struct xp_r_export_error {
+	const char *fn;
 	xp_status status;
 	xp_error *error;
-} xp_r_shim_error;
+} xp_r_export_error;
 
-XP_R_UNUSED static SEXP xp_r_copy_shim_error(void *data) {
-	xp_r_shim_error *failure = (xp_r_shim_error *)data;
+XP_R_UNUSED static SEXP xp_r_copy_export_error(void *data) {
+	xp_r_export_error *failure = (xp_r_export_error *)data;
 	xp_error *err = failure->error;
-	return xp_r_condition(err != NULL ? xp_r_kind_name(err->kind) : xp_r_kind_name(failure->status),
-			      err != NULL && err->message != NULL ? err->message : "the provider reported an error",
-			      err != NULL && err->type_name != NULL ? err->type_name : "");
+	const char *kind = err != NULL ? xp_r_kind_name(err->kind) : xp_r_kind_name(failure->status);
+	const char *text = err != NULL && err->message != NULL ? err->message : "the provider reported an error";
+	const char *subject = err != NULL && err->subject != NULL ? err->subject : "";
+	const char *type_name = err != NULL && err->type_name != NULL ? err->type_name : "";
+	char message[512];
+	if (failure->fn != NULL && err != NULL && err->kind == XP_ERR_RESULT_CONSTRAINT) {
+		if (strcmp(subject, "result") == 0) {
+			snprintf(message, sizeof message, "%s(): the result %s", failure->fn,
+				 text); /* TODO(liv): realloc */
+		} else {
+			snprintf(message, sizeof message, "%s(): output '%s' %s", failure->fn, subject,
+				 text); /* TODO(liv): realloc */
+		}
+
+		text = message;
+	} else if (failure->fn != NULL && subject[0] != '\0') {
+		snprintf(message, sizeof message, "%s(): argument '%s' %s", failure->fn, subject,
+			 text); /* TODO(liv): realloc */
+		text = message;
+	}
+
+	return xp_r_condition(kind, text, type_name);
 }
 
-XP_R_UNUSED static void xp_r_free_shim_error(void *data) { xp_error_free(((xp_r_shim_error *)data)->error); }
+XP_R_UNUSED static void xp_r_free_export_error(void *data) { xp_error_free(((xp_r_export_error *)data)->error); }
 
-XP_R_UNUSED static void xp_r_raise_shim_error(xp_status status, xp_error *err) {
-	xp_r_shim_error failure = {status, err};
-	xp_r_stop(R_ExecWithCleanup(xp_r_copy_shim_error, &failure, xp_r_free_shim_error, &failure));
+XP_R_UNUSED static void xp_r_raise_export_error(const char *fn, xp_status status, xp_error *err) {
+	xp_r_export_error failure = {fn, status, err};
+	xp_r_stop(R_ExecWithCleanup(xp_r_copy_export_error, &failure, xp_r_free_export_error, &failure));
+}
+
+/* A converter reports a rejection and how inexact an accepted value was through a verdict, so that
+ * overload dispatch can score a candidate by running its converter. */
+/* TODO(liv): this is slow for big vectors and zeroes 460 bytes per call, to measure */
+typedef struct xp_r_verdict {
+	double cost;
+	char path[256];
+	char what[192];
+} xp_r_verdict;
+
+XP_R_UNUSED static int xp_r_reject(xp_r_verdict *verdict, const char *arg, const char *what) {
+	snprintf(verdict->path, sizeof verdict->path, "%s", arg);
+	snprintf(verdict->what, sizeof verdict->what, "%s", what);
+	return 0;
+}
+
+XP_R_UNUSED static void xp_r_note_cost(xp_r_verdict *verdict, double cost) {
+	if (verdict->cost < cost) {
+		verdict->cost = cost;
+	}
+}
+
+XP_R_UNUSED static double xp_r_cost_enter(xp_r_verdict *verdict) {
+	const double outer = verdict->cost;
+	verdict->cost = 0;
+	return outer;
+}
+
+XP_R_UNUSED static void xp_r_cost_leave(xp_r_verdict *verdict, double outer, double penalty) {
+	const double inner = verdict->cost + penalty;
+	verdict->cost = outer > inner ? outer : inner;
+}
+
+XP_R_UNUSED static int xp_r_not_kind(xp_r_verdict *verdict, SEXP x, const char *arg, const char *expected) {
+	char what[160];
+	snprintf(what, sizeof what, "must be %s, not %s", expected, Rf_type2char(TYPEOF(x)));
+	return xp_r_reject(verdict, arg, what);
+}
+
+XP_R_UNUSED static int xp_r_single(SEXP x, xp_r_verdict *verdict, const char *arg) {
+	if (Rf_xlength(x) != 1) {
+		char what[96];
+		snprintf(what, sizeof what, "must be a single value, not length %ld",
+			 (long)Rf_xlength(x)); /* TODO(liv): realloc */
+		return xp_r_reject(verdict, arg, what);
+	}
+
+	return 1;
 }
 
 XP_R_UNUSED static void xp_r_argument_error(const char *fn, const char *arg, const char *what) {
 	char message[512];
 	snprintf(message, sizeof message, "%s(): argument '%s' %s", fn, arg, what); /* TODO(liv): realloc */
 	xp_r_stop(xp_r_condition("invalid_argument", message, ""));
+}
+
+XP_R_UNUSED static void xp_r_raise_verdict(const char *fn, const xp_r_verdict *verdict) {
+	xp_r_argument_error(fn, verdict->path, verdict->what);
 }
 
 XP_R_UNUSED static void xp_r_result_error(const char *fn, const char *what) {
@@ -245,7 +322,7 @@ XP_R_UNUSED static xp_status xp_r_run_callback_body(xp_r_callback_call *call) {
 		if (call->error != NULL) {
 			xp_error_free(*call->error);
 			*call->error =
-			    xp_error_new(XP_ERR_EXCEPTION, call->message[0] ? call->message : R_curErrorBuf(), "");
+			    xp_error_new(XP_ERR_EXCEPTION, call->message[0] ? call->message : R_curErrorBuf(), "", "");
 		}
 
 		return XP_ERR_EXCEPTION;
@@ -259,7 +336,7 @@ XP_R_UNUSED static xp_status xp_r_call_callback(void *data, const void *const *a
 	xp_r_callback_state *state = (xp_r_callback_state *)data;
 	if (!pthread_equal(state->thread, pthread_self())) {
 		if (error != NULL) {
-			*error = xp_error_new(XP_ERR_UNSUPPORTED, "R callback called from a foreign thread", "");
+			*error = xp_error_new(XP_ERR_UNSUPPORTED, "R callback called from a foreign thread", "", "");
 		}
 
 		return XP_ERR_UNSUPPORTED;
@@ -277,7 +354,7 @@ XP_R_UNUSED static xp_status xp_r_receive_callback_result(void *context, const v
 	return xp_r_run_callback_body(&call);
 }
 
-/* Prepare the finalizer before entering the shim, then move the returned
+/* Prepare the finalizer before entering the export shim, then move the returned
  * reference into it without any intervening R allocation. */
 XP_R_UNUSED static void xp_r_finalize_callback_result(SEXP holder) {
 	xp_callback *slot = (xp_callback *)R_ExternalPtrAddr(holder);
@@ -353,15 +430,16 @@ XP_R_UNUSED static xp_status xp_r_collection_get(void *ctx, size_t i, void *out,
 	return XP_OK;
 }
 
-XP_R_UNUSED static R_xlen_t xp_r_collection_length(SEXP x, int kind, const char *fn, const char *arg) {
+XP_R_UNUSED static int xp_r_try_length(SEXP x, int kind, R_xlen_t *out, xp_r_verdict *verdict, const char *arg) {
 	const int actual = TYPEOF(x);
 	const int numeric = kind == INTSXP || kind == REALSXP || kind == LGLSXP;
 	if ((numeric ? (actual != INTSXP && actual != REALSXP && actual != LGLSXP) : actual != kind) ||
 	    Rf_getAttrib(x, R_DimSymbol) != R_NilValue) {
-		xp_r_argument_error(fn, arg, "must be a vector of the declared element type");
+		return xp_r_reject(verdict, arg, "must be a vector of the declared element type");
 	}
 
-	return XLENGTH(x);
+	*out = XLENGTH(x);
+	return 1;
 }
 
 typedef struct xp_r_array_storage {
@@ -546,7 +624,7 @@ XP_R_UNUSED static size_t xp_r_accessor_size(xp_accessor accessor, const char *f
 	xp_error *err = NULL;
 	const xp_status status = accessor.size(accessor.ctx, &size, &err);
 	if (status != XP_OK) {
-		xp_r_raise_shim_error(status, err);
+		xp_r_raise_export_error(fn, status, err);
 	}
 
 	xp_error_free(err);
@@ -558,7 +636,7 @@ XP_R_UNUSED static void xp_r_accessor_get(xp_accessor accessor, size_t i, void *
 	xp_error *err = NULL;
 	const xp_status status = accessor.get(accessor.ctx, i, out, &err);
 	if (status != XP_OK) {
-		xp_r_raise_shim_error(status, err);
+		xp_r_raise_export_error(fn, status, err);
 	}
 
 	xp_error_free(err);
@@ -581,16 +659,25 @@ XP_R_UNUSED static void xp_r_copy_element(SEXP out, R_xlen_t i, SEXP source, R_x
 	}
 }
 
-XP_R_UNUSED static SEXP xp_r_matrix_rows(SEXP x, const char *fn, const char *arg) {
+XP_R_UNUSED static int xp_r_valid_rows(SEXP x, xp_r_verdict *verdict, const char *arg) {
+	if (!Rf_isMatrix(x)) {
+		return 1;
+	}
+
+	const int kind = TYPEOF(x);
+	if (kind != INTSXP && kind != REALSXP && kind != LGLSXP && kind != STRSXP) {
+		return xp_r_reject(verdict, arg, "must be an atomic matrix or a list of rows");
+	}
+
+	return 1;
+}
+
+XP_R_UNUSED static SEXP xp_r_matrix_rows(SEXP x) {
 	if (!Rf_isMatrix(x)) {
 		return x;
 	}
 
 	const int kind = TYPEOF(x);
-	if (kind != INTSXP && kind != REALSXP && kind != LGLSXP && kind != STRSXP) {
-		xp_r_argument_error(fn, arg, "must be an atomic matrix or a list of rows");
-	}
-
 	SEXP dim = Rf_getAttrib(x, R_DimSymbol);
 	const int rows = INTEGER(dim)[0], cols = INTEGER(dim)[1];
 	SEXP result = PROTECT(Rf_allocVector(VECSXP, rows));
@@ -638,21 +725,6 @@ XP_R_UNUSED static SEXP xp_r_rows_matrix(SEXP x) {
 	return result;
 }
 
-XP_R_UNUSED static void xp_r_check_scalar(SEXP x, const char *fn, const char *arg) {
-	if (Rf_xlength(x) != 1) {
-		char what[96];
-		snprintf(what, sizeof what, "must be a single value, not length %ld",
-			 (long)Rf_xlength(x)); /* TODO(liv): realloc */
-		xp_r_argument_error(fn, arg, what);
-	}
-}
-
-XP_R_UNUSED static void xp_r_wrong_kind(SEXP x, const char *fn, const char *arg, const char *expected) {
-	char what[160];
-	snprintf(what, sizeof what, "must be %s, not %s", expected, Rf_type2char(TYPEOF(x)));
-	xp_r_argument_error(fn, arg, what);
-}
-
 XP_R_UNUSED static int xp_r_valid_utf8(const char *s, size_t len) {
 	const unsigned char *p = (const unsigned char *)s;
 	size_t i = 0;
@@ -695,27 +767,40 @@ XP_R_UNUSED static int xp_r_valid_utf8(const char *s, size_t len) {
 	return 1;
 }
 
-XP_R_UNUSED static xp_str xp_r_arg_str(SEXP x, const char *fn, const char *arg) {
+XP_R_UNUSED static int xp_r_try_arg_str(SEXP x, xp_str *out, xp_r_verdict *verdict, const char *arg) {
 	if (TYPEOF(x) != STRSXP) {
-		xp_r_wrong_kind(x, fn, arg, "a string");
+		return xp_r_not_kind(verdict, x, arg, "a string");
 	}
 
-	xp_r_check_scalar(x, fn, arg);
-	SEXP value = PROTECT(STRING_ELT(x, 0));
+	if (!xp_r_single(x, verdict, arg)) {
+		return 0;
+	}
+
+	SEXP value = STRING_ELT(x, 0);
 	if (value == NA_STRING) {
-		xp_r_argument_error(fn, arg, "must not be NA");
+		return xp_r_reject(verdict, arg, "must not be NA");
 	}
 
 	const char *text = Rf_translateCharUTF8(value);
 	const size_t len = strlen(text);
 	if (!xp_r_valid_utf8(text, len)) {
-		xp_r_argument_error(fn, arg, "must be valid UTF-8 text");
+		return xp_r_reject(verdict, arg, "must be valid UTF-8 text");
 	}
 
 	char *bytes = (char *)R_alloc(len + 1, 1);
 	memcpy(bytes, text, len + 1);
-	UNPROTECT(1);
-	xp_str out = {bytes, len};
+	out->data = bytes;
+	out->len = len;
+	return 1;
+}
+
+XP_R_UNUSED static xp_str xp_r_arg_str(SEXP x, const char *fn, const char *arg) {
+	xp_str out = {NULL, 0};
+	xp_r_verdict verdict = {0};
+	if (!xp_r_try_arg_str(x, &out, &verdict, arg)) {
+		xp_r_raise_verdict(fn, &verdict);
+	}
+
 	return out;
 }
 
@@ -753,33 +838,52 @@ XP_R_UNUSED static int xp_r_is_na_scalar(SEXP x) {
 	}
 }
 
-XP_R_UNUSED static void xp_r_check_list(SEXP x, R_xlen_t n, const char *fn, const char *arg) {
+XP_R_UNUSED static int xp_r_list(SEXP x, R_xlen_t n, xp_r_verdict *verdict, const char *arg) {
 	if (TYPEOF(x) != VECSXP) {
-		xp_r_wrong_kind(x, fn, arg, "a list");
+		return xp_r_not_kind(verdict, x, arg, "a list");
 	}
 
 	if (XLENGTH(x) != n) {
 		char what[96];
 		snprintf(what, sizeof what, "must be a list of %ld elements, not %ld", (long)n,
 			 (long)XLENGTH(x)); /* TODO(liv): realloc */
-		xp_r_argument_error(fn, arg, what);
+		return xp_r_reject(verdict, arg, what);
+	}
+
+	return 1;
+}
+
+XP_R_UNUSED static void xp_r_check_list(SEXP x, R_xlen_t n, const char *fn, const char *arg) {
+	xp_r_verdict verdict = {0};
+	if (!xp_r_list(x, n, &verdict, arg)) {
+		xp_r_raise_verdict(fn, &verdict);
 	}
 }
 
-XP_R_UNUSED static SEXP xp_r_field(SEXP x, const char *name, const char *fn, const char *arg) {
+XP_R_UNUSED static int xp_r_try_field(SEXP x, const char *name, SEXP *out, xp_r_verdict *verdict, const char *arg) {
 	SEXP names = Rf_getAttrib(x, R_NamesSymbol);
 	if (TYPEOF(names) == STRSXP) {
 		for (R_xlen_t i = 0; i < XLENGTH(names); i++) {
 			if (STRING_ELT(names, i) != NA_STRING && strcmp(CHAR(STRING_ELT(names, i)), name) == 0) {
-				return VECTOR_ELT(x, i);
+				*out = VECTOR_ELT(x, i);
+				return 1;
 			}
 		}
 	}
 
 	char what[192];
 	snprintf(what, sizeof what, "must have a field named '%s'", name);
-	xp_r_argument_error(fn, arg, what);
-	return R_NilValue; /* not reached */
+	return xp_r_reject(verdict, arg, what);
+}
+
+XP_R_UNUSED static SEXP xp_r_field(SEXP x, const char *name, const char *fn, const char *arg) {
+	xp_r_verdict verdict = {0};
+	SEXP out = R_NilValue;
+	if (!xp_r_try_field(x, name, &out, &verdict, arg)) {
+		xp_r_raise_verdict(fn, &verdict);
+	}
+
+	return out;
 }
 
 XP_R_UNUSED static SEXP xp_r_alloc_list(R_xlen_t n, const char *const *names) {
@@ -803,12 +907,17 @@ typedef struct xp_r_enumerator {
 	int64_t value;
 } xp_r_enumerator;
 
-XP_R_UNUSED static int64_t xp_r_arg_enum(SEXP x, const xp_r_enumerator *table, size_t n, const char *fn,
-					 const char *arg) {
-	xp_str s = xp_r_arg_str(x, fn, arg);
+XP_R_UNUSED static int xp_r_try_enum(SEXP x, const xp_r_enumerator *table, size_t n, int64_t *out,
+				     xp_r_verdict *verdict, const char *arg) {
+	xp_str s = {NULL, 0};
+	if (!xp_r_try_arg_str(x, &s, verdict, arg)) {
+		return 0;
+	}
+
 	for (size_t i = 0; i < n; i++) {
 		if (strlen(table[i].name) == s.len && memcmp(table[i].name, s.data, s.len) == 0) {
-			return table[i].value;
+			*out = table[i].value;
+			return 1;
 		}
 	}
 
@@ -818,8 +927,7 @@ XP_R_UNUSED static int64_t xp_r_arg_enum(SEXP x, const xp_r_enumerator *table, s
 		used += (size_t)snprintf(what + used, sizeof what - used, " '%s'", table[i].name);
 	}
 
-	xp_r_argument_error(fn, arg, what);
-	return 0; /* not reached */
+	return xp_r_reject(verdict, arg, what);
 }
 
 XP_R_UNUSED static SEXP xp_r_ret_enum(int64_t v, const xp_r_enumerator *table, size_t n, const char *fn) {
@@ -888,7 +996,7 @@ XP_R_UNUSED static SEXP xp_r_retain_callback_handle_with_parent(xp_callback_hand
 	xp_error *err = NULL;
 	xp_status status = value.retain(value.value, &handle, &err);
 	if (status != XP_OK) {
-		xp_r_raise_shim_error(status, err);
+		xp_r_raise_export_error(NULL, status, err);
 	}
 
 	R_SetExternalPtrAddr(out, handle.ptr);
@@ -901,27 +1009,49 @@ XP_R_UNUSED static SEXP xp_r_retain_callback_handle(xp_callback_handle value, co
 	return xp_r_retain_callback_handle_with_parent(value, type, finalizer, R_NilValue);
 }
 
-XP_R_UNUSED static xp_handle xp_r_arg_handle(SEXP x, int nullable, const char *fn, const char *arg) {
+XP_R_UNUSED static int xp_r_try_handle(SEXP x, xp_handle *out, xp_r_verdict *verdict, const char *arg) {
 	xp_handle h = {NULL, NULL};
-	if (x == R_NilValue) {
-		if (!nullable) {
-			xp_r_argument_error(fn, arg, "must not be NULL");
+	if (x != R_NilValue) {
+		if (TYPEOF(x) != EXTPTRSXP || TYPEOF(R_ExternalPtrTag(x)) != EXTPTRSXP) {
+			return xp_r_not_kind(verdict, x, arg, "an object of a class from this package");
 		}
 
-		return h;
+		h.ptr = R_ExternalPtrAddr(x);
+		h.type = (const xp_type_info *)R_ExternalPtrAddr(R_ExternalPtrTag(x));
 	}
 
-	if (TYPEOF(x) != EXTPTRSXP || TYPEOF(R_ExternalPtrTag(x)) != EXTPTRSXP) {
-		xp_r_wrong_kind(x, fn, arg, "an object of a class from this package");
-	}
+	*out = h;
+	return 1;
+}
 
-	h.ptr = R_ExternalPtrAddr(x);
-	h.type = (const xp_type_info *)R_ExternalPtrAddr(R_ExternalPtrTag(x));
-	if (h.ptr == NULL) {
-		xp_r_argument_error(fn, arg, "has been released");
+XP_R_UNUSED static xp_handle xp_r_arg_handle(SEXP x, const char *fn, const char *arg) {
+	xp_handle h = {NULL, NULL};
+	xp_r_verdict verdict = {0};
+	if (!xp_r_try_handle(x, &h, &verdict, arg)) {
+		xp_r_raise_verdict(fn, &verdict);
 	}
 
 	return h;
+}
+
+typedef struct xp_r_distance {
+	const xp_type_info *type;
+	int distance;
+} xp_r_distance;
+
+XP_R_UNUSED static SEXP xp_r_score_handle(SEXP x, const xp_r_distance *derived) {
+	if (TYPEOF(x) != EXTPTRSXP || TYPEOF(R_ExternalPtrTag(x)) != EXTPTRSXP) {
+		return Rf_ScalarReal(R_PosInf);
+	}
+
+	const xp_type_info *type = (const xp_type_info *)R_ExternalPtrAddr(R_ExternalPtrTag(x));
+	for (; derived->type != NULL; ++derived) {
+		if (derived->type == type) {
+			return Rf_ScalarReal(derived->distance);
+		}
+	}
+
+	return Rf_ScalarReal(R_PosInf);
 }
 
 XP_R_UNUSED static void xp_r_release_handle(SEXP x, const xp_type_info *type,

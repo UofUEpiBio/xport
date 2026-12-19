@@ -4,6 +4,7 @@
 
 #include <array>
 #include <deque>
+#include <functional>
 #include <list>
 #include <map>
 #include <optional>
@@ -43,6 +44,57 @@ inline int
 scale(int x)
 {
 	return 2 * x;
+}
+
+inline std::string
+kind(int)
+{
+	return "int";
+}
+
+inline std::string
+kind(double)
+{
+	return "double";
+}
+
+inline std::string
+kind(const std::string &)
+{
+	return "string";
+}
+
+inline int
+apply_twice(const std::function<int(int)> &f, int x)
+{
+	return f(f(x));
+}
+
+inline std::string
+join_labels(const std::function<std::string(const std::string &)> &decorate, std::vector<std::string> labels)
+{
+	std::string joined;
+	for (const std::string &label : labels) {
+		joined += decorate(label);
+	}
+
+	return joined;
+}
+
+inline int
+adjust(const std::function<void(int &)> &update, int x)
+{
+	update(x);
+	return x;
+}
+
+// xport: min.n=1
+// xport: max.n=9
+// xport: max.return=100
+inline int
+tens(int n)
+{
+	return n * 20;
 }
 
 inline std::vector<double>

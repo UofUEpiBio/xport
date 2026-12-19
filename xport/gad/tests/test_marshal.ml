@@ -89,34 +89,6 @@ let%test_unit "the one-compare range test matches two compares" =
       if M.in_range r v <> (v >= r.lo && v <= r.hi) then failwith "in_range")
 ;;
 
-let%test_unit "a result plan keeps exactly what the consumer can represent" =
-  Qc.run
-    (tuple2 (G.of_list M.all_dtypes) int_value)
-    ~f:(fun (dtype, v) ->
-      let { M.check; _ } = M.result dtype in
-      let plan =
-        match check with
-        | None -> true
-        | Some r -> M.in_range r v
-      in
-      let in_dtype =
-        match M.integer_range dtype with
-        | Some r -> M.in_range r v
-        | None -> true
-      in
-      (* a value outside the dtype cannot occur, so compare only inside it *)
-      if in_dtype && M.integer_range dtype <> None
-      then (
-        let representable =
-          match (M.result dtype).native with
-          | M.Int32 -> v <> -(1 lsl 31)
-          | M.Float64 -> abs v <= 1 lsl 53
-          | M.Logical -> true
-        in
-        if plan <> representable
-        then failwith (Printf.sprintf "%s %d: plan %b" (M.dtype_name dtype) v plan)))
-;;
-
 let%expect_test "the coercion matrix for R's three scalar kinds" =
   List.iter
     (fun native ->
