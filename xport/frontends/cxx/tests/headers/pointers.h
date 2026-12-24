@@ -35,7 +35,7 @@ public:
 	float read(const float *p) const { return *p; }
 	void pass_on(const float *p) { sink(p); }
 	static void sink(const float *);
-	void captured(const float *p [[clang::lifetime_capture_by(this)]]);
+	void captured(const float *p [[clang::lifetime_capture_by_this]]);
 	void unknown(const float *x);
 	void keep_chosen(const float *p, bool yes) { kept_ = yes ? p : nullptr; }
 	void keep_element(const float *p) { kept_ = &p[0]; }

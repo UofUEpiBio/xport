@@ -42,6 +42,15 @@ inline const Thing* borrow(const Thing& owner) { return &owner; }
 }
 )";
 
+constexpr const char *redeclared_template = R"(namespace d {
+DIRECTIVE(min.i=1)
+int bounded(int i);
+DIRECTIVE(max.i=10)
+int bounded(int i);
+inline int bounded(int i) { return i; }
+}
+)";
+
 std::string replace(const std::string &text, const char *pattern, const char *with) {
 	return std::regex_replace(text, std::regex(pattern), with);
 }
@@ -119,4 +128,13 @@ TEST_CASE("directives work the same as comments or attributes") {
 	}
 
 	CHECK(names == std::vector<std::string>{"self", "self_arg_", "self_arg"});
+}
+
+TEST_CASE("every redeclaration keeps its own comment directives") {
+	const Scratch scratch;
+	const std::string path = scratch.path("redeclared.hpp");
+	scratch.write("redeclared.hpp", std::string("#include <xport.h>\n") + as_comments(redeclared_template));
+	const std::string from_comments = gad_of(path, "redeclared");
+	scratch.write("redeclared.hpp", std::string("#include <xport.h>\n") + as_attributes(redeclared_template));
+	CHECK(from_comments == gad_of(path, "redeclared"));
 }

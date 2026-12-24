@@ -4,6 +4,7 @@
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Attr.h>
 #include <clang/AST/CXXInheritance.h>
+#include <clang/AST/Comment.h>
 #include <clang/AST/Decl.h>
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/DeclTemplate.h>
@@ -56,6 +57,23 @@ std::optional<llvm::StringRef> comment_directive(llvm::StringRef line) {
 	return std::nullopt;
 }
 
+// The comment attached to this declaration itself, not to a redeclaration.
+const RawComment *own_comment(const Decl *decl, const ASTContext &context) {
+	const auto *parsed = context.getLocalCommentForDeclUncached(decl);
+	if (parsed == nullptr) {
+		return nullptr;
+	}
+
+	const auto [file, offset] = context.getSourceManager().getDecomposedExpansionLoc(parsed->getBeginLoc());
+	const auto *comments = context.Comments.getCommentsInFile(file);
+	if (comments == nullptr) {
+		return nullptr;
+	}
+
+	auto after = comments->upper_bound(offset);
+	return after == comments->begin() ? nullptr : std::prev(after)->second;
+}
+
 std::vector<std::string> annotation_texts(const Decl *decl, const ASTContext &context) {
 	std::vector<std::string> texts;
 	for (const auto *attr : decl->specific_attrs<AnnotateAttr>()) {
@@ -63,7 +81,7 @@ std::vector<std::string> annotation_texts(const Decl *decl, const ASTContext &co
 	}
 
 	const auto &sm = context.getSourceManager();
-	if (const RawComment *comment = context.getRawCommentForDeclNoCache(decl)) {
+	if (const RawComment *comment = own_comment(decl, context)) {
 		auto remaining = comment->getRawText(sm);
 		while (!remaining.empty()) {
 			auto [line, rest] = remaining.split('\n');
@@ -2951,7 +2969,7 @@ private:
 		for (size_t i = 0; i < pending.size(); i++) {
 			const auto *base = pending[i];
 			CXXBasePaths paths;
-			const auto type = context_->getCanonicalType(context_->getRecordType(base));
+			const auto type = context_->getCanonicalType(context_->getCanonicalTagType(base));
 			if (record->isDerivedFrom(base, paths) && !paths.isAmbiguous(type) &&
 			    std::ranges::any_of(paths, [](const auto &path) { return path.Access == AS_public; })) {
 				if (const int id = id_of(base); id >= 0) {
