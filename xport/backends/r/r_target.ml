@@ -582,6 +582,9 @@ let target ~s3_class : (module Hooks.S) =
         ]
       ;;
 
+      let enter_provider = []
+      let leave_provider = []
+
       let settle =
         [ eval "xp_r_drain_callbacks()"
         ; C.If

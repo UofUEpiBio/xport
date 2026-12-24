@@ -237,7 +237,7 @@ let enum target ty e =
   let table = T.prefix ^ T.helper ty in
   let n = List.length (Enum.enumerators e) in
   [ C.Table
-      { decl = Printf.sprintf "XP_R_UNUSED static const %s %s[]" T.Enum.table_type table
+      { decl = Printf.sprintf "%s const %s %s[]" (String.concat " " T.attrs) T.Enum.table_type table
       ; entries =
           List.map
             (fun (en : enumerator) ->

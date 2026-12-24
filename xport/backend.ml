@@ -23,6 +23,24 @@ let r options =
   }
 ;;
 
+let julia ?(runtime_dir = "runtime") ?(import_dir = "julia") options =
+  let depth = if import_dir = "" then 0 else List.length (String.split_on_char '/' import_dir) in
+  let runtime_path =
+    String.concat
+      "/"
+      (List.init (depth + 1) (fun _ -> "..") @ [ runtime_dir; "import"; "xport_julia.jl" ])
+  in
+  { name = "julia"
+  ; dir = "julia"
+  ; runtime = [ "xport_julia.h"; "xport_julia.jl" ]
+  ; generate =
+      (fun g ->
+        let* generated = Xport_backend_julia.generate ~options ~runtime_path g in
+        let files = List.map (fun (path, contents) -> { Tar.path; contents }) generated.files in
+        Ok (files, generated.warnings))
+  }
+;;
+
 let dot =
   { name = "dot"
   ; dir = "dot"
@@ -33,8 +51,16 @@ let dot =
   }
 ;;
 
-let all = [ r Xport_backend_r.defaults; dot ]
+let all = [ r Xport_backend_r.defaults; julia Xport_backend_julia.defaults; dot ]
 
-let find ?(r_options = Xport_backend_r.defaults) name =
-  List.find_opt (fun f -> f.name = name) [ r r_options; dot ]
+let find
+      ?(r_options = Xport_backend_r.defaults)
+      ?(julia_options = Xport_backend_julia.defaults)
+      ?runtime_dir
+      ?import_dir
+      name
+  =
+  List.find_opt
+    (fun f -> f.name = name)
+    [ r r_options; julia ?runtime_dir ?import_dir julia_options; dot ]
 ;;

@@ -1,6 +1,13 @@
 (library
  (name xport_driver)
- (libraries gad gdecl_rt xport_backend_r xport_backend_dot toml unix))
+ (libraries
+  gad
+  gdecl_rt
+  xport_backend_r
+  xport_backend_julia
+  xport_backend_dot
+  toml
+  unix))
 
 (rule
  (targets runtime_files.ml)
@@ -9,7 +16,9 @@
   frontends/cxx/runtime/xport.h
   frontends/cxx/runtime/xport_cxx.hpp
   backends/r/runtime/xport_r.h
-  backends/r/runtime/xport_r.R)
+  backends/r/runtime/xport_r.R
+  backends/julia/runtime/xport_julia.h
+  backends/julia/runtime/xport_julia.jl)
  (action
   (with-stdout-to
    runtime_files.ml
@@ -24,4 +33,8 @@
     (cat backends/r/runtime/xport_r.h)
     (echo "|embedded_text});\n(\"xport_r.R\", {embedded_text|")
     (cat backends/r/runtime/xport_r.R)
+    (echo "|embedded_text});\n(\"xport_julia.h\", {embedded_text|")
+    (cat backends/julia/runtime/xport_julia.h)
+    (echo "|embedded_text});\n(\"xport_julia.jl\", {embedded_text|")
+    (cat backends/julia/runtime/xport_julia.jl)
     (echo "|embedded_text})]\n")))))

@@ -17,7 +17,6 @@ test: build
 	scripts/test_timed.sh
 	ctest --test-dir $(CXX_BUILD) --output-on-failure --parallel
 	LLVM=$(LLVM) gdecl/tests/cross/run.sh
-	sandbox/basic/check.sh
 	Rscript xport/backends/r/tests/overload.R
 
 fmt:

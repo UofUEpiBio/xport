@@ -2,7 +2,8 @@ open Xport_driver
 module G = Base_quickcheck.Generator
 open G.Let_syntax
 
-let toml_ok = "[library]\nname = \"toy\"\n[input]\nheader = \"inc/toy.h\"\n"
+let backend = "[backend]\nname = \"r\"\n"
+let toml_ok = backend ^ "[library]\nname = \"toy\"\n[input]\nheader = \"inc/toy.h\"\n"
 let cwd = "/work"
 let config text = Some { Options.file = "/proj/c.toml"; text }
 let resolve ?(text = toml_ok) ?(set = []) () = Options.resolve ~cwd ?config:(config text) ~set ()
@@ -37,8 +38,9 @@ let%expect_test
     frontend.exe = "xport-frontend-cxx"  # default
     frontend.cxx.exception_names = "prefer-hardcoded"  # default
     frontend.cxx.profile = "modern"  # default
-    backend.name = "r"  # default
+    backend.name = "r"  # config /proj/c.toml
     backend.r.value_classes = "list"  # default
+    backend.julia.value_classes = "namedtuple"  # default
     output.export_dir = "cli_export"  # command line
     output.runtime_dir = "runtime"  # default
     output.allow_partial = false  # default
@@ -51,19 +53,20 @@ let%expect_test "the command line wins over the config, for every kind of key" =
   show
     (resolve
        ~text:
-         "[library]\n\
-          name = \"a\"\n\
-          [input]\n\
-          header = \"x.h\"\n\
-          include_roots = [\"r1\"]\n\
-          [output]\n\
-          emit_gad = false\n"
+         (backend
+          ^ "[library]\n\
+             name = \"a\"\n\
+             [input]\n\
+             header = \"x.h\"\n\
+             include_roots = [\"r1\"]\n\
+             [output]\n\
+             emit_gad = false\n")
        ~set:
          [ "library.name=b"
          ; "input.header=y.h"
          ; "input.include_roots=r2"
          ; "output.emit_gad=true"
-         ; "backend.name=r"
+         ; "backend.name=julia"
          ]
        ());
   [%expect
@@ -77,8 +80,9 @@ let%expect_test "the command line wins over the config, for every kind of key" =
     frontend.exe = "xport-frontend-cxx"  # default
     frontend.cxx.exception_names = "prefer-hardcoded"  # default
     frontend.cxx.profile = "modern"  # default
-    backend.name = "r"  # command line
+    backend.name = "julia"  # command line
     backend.r.value_classes = "list"  # default
+    backend.julia.value_classes = "namedtuple"  # default
     output.export_dir = "export"  # default
     output.runtime_dir = "runtime"  # default
     output.allow_partial = false  # default
@@ -95,13 +99,14 @@ let%expect_test
     ok
       (resolve
          ~text:
-           "[library]\n\
-            name = \"t\"\n\
-            [input]\n\
-            compile_commands = \"build/cc.json\"\n\
-            include_roots = [\"src\", \"/abs\"]\n\
-            [frontend]\n\
-            exe = \"bin/xport-frontend-cxx\"\n"
+           (backend
+            ^ "[library]\n\
+               name = \"t\"\n\
+               [input]\n\
+               compile_commands = \"build/cc.json\"\n\
+               include_roots = [\"src\", \"/abs\"]\n\
+               [frontend]\n\
+               exe = \"bin/xport-frontend-cxx\"\n")
          ())
   in
   print_endline (Options.string o "input.compile_commands");
@@ -161,13 +166,14 @@ let%expect_test "every mistake names its source and the key" =
     ; toml_ok, [ "output.emit_gad=maybe" ]
     ; toml_ok, [ "backend.name=python" ]
     ; toml_ok, [ "library.name+=x" ]
-    ; "[library]\nname = 3\n[input]\nheader = \"a.h\"\n", []
-    ; "[library]\nname = \"1bad\"\n[input]\nheader = \"a.h\"\n", []
-    ; "[library]\nname = \"t\"\n[input]\n", []
+    ; backend ^ "[library]\nname = 3\n[input]\nheader = \"a.h\"\n", []
+    ; backend ^ "[library]\nname = \"1bad\"\n[input]\nheader = \"a.h\"\n", []
+    ; backend ^ "[library]\nname = \"t\"\n[input]\n", []
     ; toml_ok, [ "input.compile_commands=c.json" ]
-    ; "[library]\nname = \"t\"\n[input]\ncompile_commands = \"c.json\"\n", []
-    ; "[input]\nheader = \"a.h\"\n", []
+    ; backend ^ "[library]\nname = \"t\"\n[input]\ncompile_commands = \"c.json\"\n", []
+    ; backend ^ "[input]\nheader = \"a.h\"\n", []
     ; "[library\n", []
+    ; "[library]\nname = \"t\"\n[input]\nheader = \"a.h\"\n", []
     ];
   [%expect
     {|
@@ -176,7 +182,7 @@ let%expect_test "every mistake names its source and the key" =
     --set input.bogus=1: unknown key "input.bogus" (expected one of: input.header, input.compile_commands, input.flags, input.include_roots, input.exclude_namespaces)
     --set library.name: expected key=value or key+=value
     --set output.emit_gad=maybe: output.emit_gad: expected true or false, found "maybe"
-    --set backend.name=python: backend.name: expected one of r, dot, found "python"
+    --set backend.name=python: backend.name: expected one of r, julia, dot, found "python"
     --set library.name+=x: library.name is not a list, so it cannot be appended to
     /proj/c.toml: library.name: expected string
     library.name: "1bad" must start with a letter and use only letters, digits, `_` and `.`
@@ -185,6 +191,7 @@ let%expect_test "every mistake names its source and the key" =
     input.include_roots is required with input.compile_commands
     library.name is required
     /proj/c.toml:2:0: Error in <string> at line 2 at column 0 (position 9)
+    backend.name is required
     |}]
 ;;
 
@@ -214,12 +221,13 @@ let%expect_test
            ~config:
              { Options.file = "/proj/c.toml"
              ; text =
-                 "[library]\n\
-                  name = \"toy\"\n\
-                  [input]\n\
-                  header = \"a.h\"\n\
-                  [frontend.cxx]\n\
-                  exception_names = \"prefer-rtti\"\n"
+                 backend
+                 ^ "[library]\n\
+                    name = \"toy\"\n\
+                    [input]\n\
+                    header = \"a.h\"\n\
+                    [frontend.cxx]\n\
+                    exception_names = \"prefer-rtti\"\n"
              }
            ~set
            ())
@@ -288,6 +296,7 @@ let%test_unit "the printed settings resolve to the same values" =
       if
         not
           (same "library.name"
+           && same "backend.name"
            && same "input.header"
            && same "output.export_dir"
            && Options.strings o "input.flags" = Options.strings again "input.flags")
@@ -324,9 +333,10 @@ let%expect_test "help lists every key with its type and default" =
     frontend.cxx.consume_rules     list of strings        consume rules of the form NAME: WHEN => FACTS
     frontend.cxx.callback_facts    list of strings        callback contracts the provider's signature leaves open: DECLARATION#PARAMETER[#PATH]=invocation:calling_thread|any_thread
     frontend.cxx.profile           modern | none          the built-in contract rules of every client (a *_rules entry edits one by name: NAME: ... replaces it, -NAME deletes it): modern, none (no built-in rules) [default "modern"]
-    backend.name                   r | dot                the output backend [default "r"]
+    backend.name                   r | julia | dot        the output backend (required)
     backend.r.value_classes        list | s3              R representation for value records [default "list"]
     backend.r.custom_print         list of strings        qualified value records whose S3 print method is supplied by the package
+    backend.julia.value_classes    namedtuple | struct    Julia representation for value records [default "namedtuple"]
     output.export_dir              string                 archive directory for the export shim [default "export"]
     output.runtime_dir             string                 archive directory for the runtime library; export/ and import/ hold each side's runtime [default "runtime"]
     output.import_dir              string                 archive directory for the import shim and binding (default: the backend's own)

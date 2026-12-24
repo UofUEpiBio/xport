@@ -118,22 +118,26 @@ let generate ?(options = defaults) (g : Graph.t) : (output, string) result =
   in
   if problems <> []
   then Error (String.concat "; " problems)
-  else
+  else (
+    let namespace_content = namespace ~library ~exports ~print_structs ~operator_classes in
+    let wrappers =
+      Wrappers.generate ~library ~functions ~classes:selected.views ~structs ~print_structs
+    in
+    let shim =
+      Shim.generate
+        ~library
+        ~export_header
+        ~types:(Api.types api)
+        ~functions:emitted
+        ~classes:(List.map (fun (k : Select.klass) -> k.cls) classes)
+        ~structs
+    in
     Ok
       { files =
-          [ "NAMESPACE", namespace ~library ~exports ~print_structs ~operator_classes
-          ; ( "R/" ^ library ^ ".R"
-            , Wrappers.generate ~library ~functions ~classes:selected.views ~structs ~print_structs
-            )
-          ; ( "src/" ^ library ^ "_shim.c"
-            , Shim.generate
-                ~library
-                ~export_header
-                ~types:(Api.types api)
-                ~functions:emitted
-                ~classes:(List.map (fun (k : Select.klass) -> k.cls) classes)
-                ~structs )
+          [ "NAMESPACE", namespace_content
+          ; "R/" ^ library ^ ".R", wrappers
+          ; "src/" ^ library ^ "_shim.c", shim
           ]
       ; warnings = List.rev !warnings
-      }
+      })
 ;;

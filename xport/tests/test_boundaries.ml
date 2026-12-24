@@ -11,6 +11,7 @@ let internal =
   ; "xport_lang"
   ; "xport_backend_common"
   ; "xport_backend_r"
+  ; "xport_backend_julia"
   ; "xport_backend_dot"
   ]
 ;;
@@ -22,11 +23,20 @@ let allowed =
   ; "gdecl_backend_ocaml", [ "gdecl_schema" ]
   ; "gdecl_backend_cxx", [ "gdecl_schema" ]
   ; "gad", [ "gdecl_rt" ]
-  ; "xport_driver", [ "gad"; "gdecl_rt"; "xport_backend_r"; "xport_backend_dot" ]
-  ; "xport", [ "xport_driver"; "gad"; "gdecl_rt"; "xport_backend_r"; "xport_backend_dot" ]
+  ; ( "xport_driver"
+    , [ "gad"; "gdecl_rt"; "xport_backend_r"; "xport_backend_julia"; "xport_backend_dot" ] )
+  ; ( "xport"
+    , [ "xport_driver"
+      ; "gad"
+      ; "gdecl_rt"
+      ; "xport_backend_r"
+      ; "xport_backend_julia"
+      ; "xport_backend_dot"
+      ] )
   ; "xport_lang", []
   ; "xport_backend_common", [ "gad"; "xport_lang" ]
   ; "xport_backend_r", [ "gad"; "gdecl_rt"; "xport_backend_common"; "xport_lang" ]
+  ; "xport_backend_julia", [ "gad"; "gdecl_rt"; "xport_backend_common"; "xport_lang" ]
   ; "xport_backend_dot", [ "gad" ]
   ; "testkit_qc", []
   ]

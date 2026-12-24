@@ -6,4 +6,11 @@ type t =
   }
 
 val all : t list
-val find : ?r_options:Xport_backend_r.options -> string -> t option
+
+val find
+  :  ?r_options:Xport_backend_r.options
+  -> ?julia_options:Xport_backend_julia.options
+  -> ?runtime_dir:string
+  -> ?import_dir:string
+  -> string
+  -> t option

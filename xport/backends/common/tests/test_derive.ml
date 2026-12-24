@@ -125,6 +125,8 @@ module Toy : Hooks.S = struct
     let deliver_borrowed _ = []
     let receive ~name stmts = [ { C.attrs = []; ret = "X"; name; params = []; body = stmts } ]
     let settle = []
+    let enter_provider = []
+    let leave_provider = []
     let invoke_func ~name params body = { C.attrs = []; ret = "X"; name; params; body }
     let return_results ~updates:_ ~unit_result:_ = []
   end

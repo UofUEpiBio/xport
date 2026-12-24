@@ -8,10 +8,20 @@ let run o =
     ; custom_print = Options.strings o "backend.r.custom_print"
     }
   in
+  let julia_options : Xport_backend_julia.options =
+    { struct_values = Options.string o "backend.julia.value_classes" = "struct" }
+  in
+  let runtime_dir = Options.string o "output.runtime_dir" in
+  let import_dir = Options.string_opt o "output.import_dir" in
   let* backend =
     Option.to_result
       ~none:(Printf.sprintf "no backend %S" (Options.string o "backend.name"))
-      (Backend.find ~r_options (Options.string o "backend.name"))
+      (Backend.find
+         ~r_options
+         ~julia_options
+         ~runtime_dir
+         ?import_dir
+         (Options.string o "backend.name"))
   in
   let allow_partial = Options.bool o "output.allow_partial" in
   let* frontend = Frontend.run ~allow_partial ~exe:(Options.string o "frontend.exe") ~config () in
@@ -36,7 +46,6 @@ let run o =
   let* abi = Runtime.files [ "xport_abi.h" ] in
   let* export_runtime = Runtime.files export_runtime in
   let* import_runtime = Runtime.files backend.runtime in
-  let runtime_dir = Options.string o "output.runtime_dir" in
   let extra =
     (if Options.bool o "output.emit_gad"
      then
@@ -52,7 +61,7 @@ let run o =
   let* entries =
     Tar.mux
       [ Options.string o "output.export_dir", frontend.files
-      ; Option.value ~default:backend.dir (Options.string_opt o "output.import_dir"), backend_files
+      ; Option.value ~default:backend.dir import_dir, backend_files
       ; runtime_dir, abi
       ; runtime_dir ^ "/export", export_runtime
       ; runtime_dir ^ "/import", import_runtime

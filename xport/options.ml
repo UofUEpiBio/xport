@@ -124,8 +124,7 @@ let registry =
   ; key
       "backend.name"
       (Enum (List.map (fun (f : Backend.t) -> f.name) Backend.all))
-      ~default:(Str "r")
-      "the output backend"
+      "the output backend (required)"
   ; key
       "backend.r.value_classes"
       (Enum [ "list"; "s3" ])
@@ -135,6 +134,11 @@ let registry =
       "backend.r.custom_print"
       Strings
       "qualified value records whose S3 print method is supplied by the package"
+  ; key
+      "backend.julia.value_classes"
+      (Enum [ "namedtuple"; "struct" ])
+      ~default:(Str "namedtuple")
+      "Julia representation for value records"
   ; key "output.export_dir" String ~default:(Str "export") "archive directory for the export shim"
   ; key
       "output.runtime_dir"
@@ -665,6 +669,7 @@ let validate (t : t) =
   let* _ = consume_rules t in
   let* _ = ownership_facts t in
   let* _ = ownership_rules t in
+  let* _ = Option.to_result ~none:"backend.name is required" (string_opt t "backend.name") in
   let* name = Option.to_result ~none:"library.name is required" (string_opt t "library.name") in
   let* () =
     if identifier name

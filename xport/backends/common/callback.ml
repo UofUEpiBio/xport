@@ -229,8 +229,9 @@ let emit target ty ~ret ~args =
        else [])
     @ (if (not unit_result) && updates = [] then T.Callback.holder_single else [])
     @ (if borrowed then T.Callback.borrowed_context nargs else [])
-    @ [ C.decl ~init:"NULL" "xp_error *" "error"
-      ; C.decl
+    @ [ C.decl ~init:"NULL" "xp_error *" "error" ]
+    @ T.Callback.enter_provider
+    @ [ C.decl
           ~init:
             (Printf.sprintf
                "callback->fn(callback->userdata, %s, %s, %s, &error)"
@@ -240,6 +241,7 @@ let emit target ty ~ret ~args =
           "xp_status"
           "status"
       ]
+    @ T.Callback.leave_provider
     @ T.Callback.settle
     @ T.Callback.return_results ~updates:(updates <> []) ~unit_result
   in

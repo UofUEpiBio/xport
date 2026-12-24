@@ -141,6 +141,8 @@ module type S = sig
     val deliver_borrowed : Gad.Class.t -> C.stmt list
     val receive : name:string -> C.stmt list -> C.func list
     val settle : C.stmt list
+    val enter_provider : C.stmt list
+    val leave_provider : C.stmt list
     val invoke_func : name:string -> C.param list -> C.stmt list -> C.func
     val return_results : updates:bool -> unit_result:bool -> C.stmt list
   end

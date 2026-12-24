@@ -25,6 +25,13 @@ let options_param =
       ~full_flag_required:()
       (optional string)
       ~doc:"FILE.toml read settings from this file"
+  and lang =
+    flag
+      "--lang"
+      ~aliases:[ "-l" ]
+      ~full_flag_required:()
+      (optional string)
+      ~doc:"NAME select the output backend (r, julia, dot)"
   and set =
     flag
       "--set"
@@ -33,13 +40,20 @@ let options_param =
       ~doc:"KEY=VALUE set a key, overriding the TOML (KEY+=VALUE appends to a list key)"
   in
   fun () ->
+    let set =
+      match lang with
+      | None -> set
+      | Some name -> ("backend.name=" ^ name) :: set
+    in
     match Options.resolve_file ~cwd:(Sys.getcwd ()) ?config ~set () with
     | Ok options -> options
     | Error e -> die "%s" e
 ;;
 
 let settings_readme () =
-  "Relative paths are relative to the current directory on the command line and to the config\n\
+  "Select a backend with --lang NAME (-l NAME), --set backend.name=NAME, or [backend] name = \
+   \"NAME\" in the TOML. Explicit --set options override --lang and the TOML.\n\n\
+   Relative paths are relative to the current directory on the command line and to the config\n\
    file in the TOML."
 ;;
 

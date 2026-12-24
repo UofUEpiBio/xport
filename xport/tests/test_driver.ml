@@ -65,7 +65,9 @@ let settings ?(set = []) () =
     (Options.resolve
        ~cwd:"/proj"
        ~config:
-         { file = "/proj/c.toml"; text = "[library]\nname = \"toy\"\n[input]\nheader = \"a.h\"\n" }
+         { file = "/proj/c.toml"
+         ; text = "[backend]\nname = \"r\"\n[library]\nname = \"toy\"\n[input]\nheader = \"a.h\"\n"
+         }
        ~set
        ())
 ;;
@@ -109,7 +111,9 @@ let%expect_test "the whole driver: config, fake frontend, R backend, one determi
   let dir = Filename.temp_dir "xport_test" "" in
   let cfg = Filename.concat dir "c.toml" in
   Out_channel.with_open_bin cfg (fun oc ->
-    output_string oc "[library]\nname = \"toy\"\n[input]\nheader = \"a.h\"\n");
+    output_string
+      oc
+      "[backend]\nname = \"r\"\n[library]\nname = \"toy\"\n[input]\nheader = \"a.h\"\n");
   let tar = ok (Tar.write [ { Tar.path = "xp_toy.h"; contents = "/* h */" } ]) in
   let gad = toy_gad () in
   let gad_cbor = Gad.Graph.to_cbor gad in
