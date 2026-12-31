@@ -48,6 +48,17 @@ Output compile(const Scratch &scratch, const std::string &source, const std::str
 	return run(scratch, command + " " + quoted(source));
 }
 
+// The trace writer and the libcbor headers it needs.
+std::string trace_includes() {
+	std::string out;
+	for (const char *directory : {XPORT_TEST_TRACE, XPORT_TEST_TRACE_TAGS, XPORT_TEST_CBOR_SOURCE,
+				      XPORT_TEST_CBOR_BUILD, XPORT_TEST_CBOR_EXPORT}) {
+		out += " -isystem " + quoted(directory);
+	}
+
+	return out;
+}
+
 } // namespace
 
 TEST_SUITE_BEGIN("export");
@@ -75,6 +86,9 @@ TEST_CASE("generated export shims compile as C99, C++17 and C++23") {
 			const Output cxx = compile(scratch, source, standard);
 			CHECK_FOR(cxx.err, cxx.ok);
 		}
+
+		const Output traced = compile(scratch, source, "-std=c++17 -DXT_TRACE" + trace_includes());
+		CHECK_FOR(traced.err, traced.ok);
 	}
 }
 

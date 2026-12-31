@@ -471,7 +471,7 @@ TEST_CASE("export shim") {
 		      cpp.find("auto p0 = static_cast<double>(a0);") != std::string::npos);
 	CHECK_FOR("layer 1 runs every call inside xport::guard, which turns exceptions "
 		  "into errors",
-		  cpp.find("return xport::guard<xport::NameSource::PreferHardcoded>(err, "
+		  cpp.find("const xp_status status = xport::guard<xport::NameSource::PreferHardcoded>(err, "
 			   "{}, [&] {") != std::string::npos &&
 		      cpp.find("#include \"xport_cxx.hpp\"") != std::string::npos);
 	CHECK_FOR("provider include, bool conversions",

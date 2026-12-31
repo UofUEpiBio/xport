@@ -20,11 +20,19 @@ xport_test(xport-frontend-tests
   inference_test.cpp pointer_test.cpp ownership_test.cpp callback_test.cpp parameter_test.cpp directive_test.cpp
   export_test.cpp cli_test.cpp)
 target_link_libraries(xport-frontend-tests PRIVATE xport_ast)
+FetchContent_GetProperties(libcbor)
+add_subdirectory(../../../../trace/runtime/cxx xt_trace)
+add_dependencies(xport-frontend-tests xt_trace_tags)
 add_dependencies(xport-frontend-tests xport-frontend-cxx)
 target_compile_definitions(xport-frontend-tests PRIVATE
   XPORT_TEST_HEADERS="${CMAKE_CURRENT_SOURCE_DIR}/headers"
   XPORT_TEST_RUNTIME="${CMAKE_CURRENT_SOURCE_DIR}/../runtime"
   XPORT_TEST_ABI="${PROJECT_SOURCE_DIR}/../../abi"
+  XPORT_TEST_TRACE="${PROJECT_SOURCE_DIR}/../../../trace/runtime/cxx"
+  XPORT_TEST_TRACE_TAGS="${CMAKE_CURRENT_BINARY_DIR}/xt_trace"
+  XPORT_TEST_CBOR_SOURCE="${libcbor_SOURCE_DIR}/src"
+  XPORT_TEST_CBOR_BUILD="${libcbor_BINARY_DIR}"
+  XPORT_TEST_CBOR_EXPORT="${libcbor_BINARY_DIR}/src"
   XPORT_TEST_LLVM="${LLVM_PREFIX}"
   XPORT_TEST_FRONTEND="$<TARGET_FILE:xport-frontend-cxx>"
   XPORT_TEST_DRIVER="${XPORT_DRIVER}")

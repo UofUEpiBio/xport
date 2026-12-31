@@ -1,0 +1,23 @@
+{
+	"tag": [
+		"Header",
+		"Call",
+		"Callback",
+		"Accessor",
+		"Done",
+		"Failure",
+		"Release",
+		"Bool",
+		"Int",
+		"Uint",
+		"Float",
+		"Blob",
+		"Array",
+		"Count",
+		"Variant",
+		"Handle",
+		"Function",
+		"View"
+	],
+	"operation": ["Size", "Get", "Set", "Iterate"]
+}

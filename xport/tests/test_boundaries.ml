@@ -9,6 +9,7 @@ let internal =
   ; "xport"
   ; "xport_driver"
   ; "xport_lang"
+  ; "xt_trace"
   ; "xport_backend_common"
   ; "xport_backend_r"
   ; "xport_backend_julia"
@@ -34,6 +35,7 @@ let allowed =
       ; "xport_backend_dot"
       ] )
   ; "xport_lang", []
+  ; "xt_trace", []
   ; "xport_backend_common", [ "gad"; "xport_lang" ]
   ; "xport_backend_r", [ "gad"; "gdecl_rt"; "xport_backend_common"; "xport_lang" ]
   ; "xport_backend_julia", [ "gad"; "gdecl_rt"; "xport_backend_common"; "xport_lang" ]

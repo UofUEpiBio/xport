@@ -70,6 +70,7 @@ endif()
 
 add_executable(xport-frontend-cxx src/main.cpp)
 target_link_libraries(xport-frontend-cxx PRIVATE xport_ast xport_core CLI11::CLI11)
+target_include_directories(xport-frontend-cxx SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
 if(NOT LLVM_ENABLE_RTTI)
   target_compile_options(xport-frontend-cxx PRIVATE -fno-rtti)
 endif()

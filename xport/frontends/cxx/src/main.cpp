@@ -7,6 +7,7 @@
 #include <map>
 
 #include <CLI/CLI.hpp>
+#include <llvm/Support/MD5.h>
 
 #include "api/select.hpp"
 #include "ast/extract.hpp"
@@ -135,6 +136,12 @@ int main(int argc, char **argv) {
 		say(stderr, "%s", gad.error().c_str());
 		return EXIT_FAILURE;
 	}
+
+	llvm::MD5 md5;
+	md5.update(llvm::StringRef(gad->data(), gad->size()));
+	llvm::MD5::MD5Result digest;
+	md5.final(digest);
+	plan->gad_hash.assign(digest.begin(), digest.end());
 
 	auto tar = xport::write_tar(xport::export_files(*plan));
 	if (!tar) {

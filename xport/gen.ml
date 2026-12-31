@@ -1,5 +1,8 @@
 let ( let* ) = Result.bind
-let export_runtime = [ "xport.h"; "xport_cxx.hpp" ]
+
+let export_runtime =
+  [ "xport.h"; "xport_cxx.hpp"; "xport_trace.hpp"; "xt_trace.hpp"; "xt_trace_tags.hpp" ]
+;;
 
 let run o =
   let* config = Options.to_config o in

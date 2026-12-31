@@ -152,6 +152,9 @@ let%expect_test "the whole driver: config, fake frontend, R backend, one determi
     r/src/toy_shim.c
     runtime/export/xport.h
     runtime/export/xport_cxx.hpp
+    runtime/export/xport_trace.hpp
+    runtime/export/xt_trace.hpp
+    runtime/export/xt_trace_tags.hpp
     runtime/import/xport_r.h
     runtime/xport_abi.h
     xport.toml

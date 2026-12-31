@@ -1,0 +1,8 @@
+; For the export runtime that xport embeds; CMake consumers generate their own.
+
+(rule
+ (deps ../../generate_tags.py ../../tags.json)
+ (action
+  (with-stdout-to
+   xt_trace_tags.hpp
+   (run python3 -I ../../generate_tags.py hpp ../../tags.json))))

@@ -32,6 +32,7 @@ struct Plan {
 
 	const Options *options = nullptr;
 	const Selection *selection = nullptr;
+	std::string gad_hash;			  // MD5 of the GAD document 
 	std::vector<GadType> types;		  // in creation order: a type comes after the types it contains
 	std::vector<int> gad_of;		  // model type id -> GAD type id (-1: not used)
 	std::vector<int> class_gad_type;	  // class index -> GAD type id

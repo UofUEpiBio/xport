@@ -684,6 +684,184 @@ std::string constraint_literal(const Type &type, const std::string &value) {
 	}
 }
 
+// One recorder per ABI type, and the shape of each callback type, for xport_trace.hpp.
+void emit_recorders(std::ostringstream &o, const Plan &plan) {
+	const auto name = [](int id) { return "xt_value_" + std::to_string(id); };
+	for (size_t i = 0; i < plan.types.size(); i++) {
+		const GadType &t = plan.types[i];
+		if (t.kind == Kind::Unit) {
+			continue;
+		}
+
+		const int id = static_cast<int>(i);
+		const auto arg = [&](size_t a) -> const GadType & {
+			return plan.types[static_cast<size_t>(t.args[a])];
+		};
+		std::ostringstream body;
+		const std::string writer = "f.recorder.writer.";
+		const std::string record_optional = "\t" + writer + "count(v.has_value != 0 ? 1 : 0);\n";
+		switch (t.kind) {
+		case Kind::Scalar:
+			if (t.dtype == Dtype::Bool) {
+				body << "\t" << writer << "boolean(v != 0);\n";
+			} else if (t.dtype == Dtype::F32 || t.dtype == Dtype::F64) {
+				body << "\t" << writer << "floating(v);\n";
+			} else if (c_type(t.dtype).starts_with('u')) {
+				body << "\t" << writer << "unsigned_integer(v);\n";
+			} else {
+				body << "\t" << writer << "integer(v);\n";
+			}
+
+			break;
+		case Kind::Enum:
+			body << "\t" << writer << "integer(v);\n";
+			break;
+		case Kind::String:
+			body << "\tf.string(v);\n";
+			break;
+		case Kind::Class:
+			if (t.c_name == "xp_callback_borrowed") {
+				body << "\tf.callback_handle(v.handle);\n\t" << writer << "count(v.parent);\n";
+			} else if (t.c_name == "xp_handle") {
+				body << "\tf.handle(v);\n";
+			} else {
+				body << "\tf.callback_handle(v);\n";
+			}
+
+			break;
+		case Kind::Struct:
+			for (const auto &[field, type] : t.fields) {
+				body << "\t" << name(type) << "(f, &v." << field << ");\n";
+			}
+
+			break;
+		case Kind::Optional:
+			body << record_optional << "\tif (v.has_value != 0) {\n\t\t" << name(t.args[0])
+			     << "(f, &v.value);\n\t}\n";
+			break;
+		case Kind::Pointer:
+			if (t.c_name == "xp_callback_inout") {
+				body << "\tf.inout(v, " << name(t.args[0]) << ");\n";
+				break;
+			}
+
+			if (t.indirection.extent == ExtentKind::One) {
+				body << record_optional << "\tif (v.has_value != 0) {\n\t\t" << name(t.args[0])
+				     << "(f, &v.value);\n\t}\n";
+				break;
+			}
+
+			[[fallthrough]];
+		case Kind::Array:
+			if (arg(0).kind == Kind::Scalar) {
+				body << "\tf.array(v, XP_" << upper_identifier(dtype_name(arg(0).dtype)) << ", sizeof("
+				     << arg(0).c_name << "));\n";
+			} else {
+				body << "\tf.records(v, sizeof(" << arg(0).c_name << "), " << name(t.args[0]) << ");\n";
+			}
+
+			break;
+		case Kind::Accessor:
+			body << "\tf.accessor(v, " << name(t.args[0]) << ");\n";
+			break;
+		case Kind::Variant:
+			body << "\t" << writer << "variant(v.index);\n\tswitch (v.index) {\n";
+			for (size_t a = 0; a < t.args.size(); a++) {
+				body << "\tcase " << a << ":\n\t\t" << name(t.args[a]) << "(f, &v.value.v" << a
+				     << ");\n\t\tbreak;\n";
+			}
+
+			body << "\t}\n";
+			break;
+		case Kind::Tuple:
+			for (size_t a = 0; a < t.args.size(); a++) {
+				body << "\t" << name(t.args[a]) << "(f, &v.e" << a << ");\n";
+			}
+
+			break;
+		case Kind::Callback: {
+			const size_t arity = t.args.size() - 1;
+			o << "\n[[maybe_unused]] static void xt_args_" << id
+			  << "([[maybe_unused]] xport::trace::Frame &f, [[maybe_unused]] const void **args) {\n";
+			for (size_t a = 0; a < arity; a++) {
+				o << "\t{\n\t\tauto *value = f.copy<" << arg(a + 1).c_name << ">(args[" << a
+				  << "]);\n\t\t" << name(t.args[a + 1]) << "(f, value);\n\t\targs[" << a
+				  << "] = value;\n\t}\n";
+			}
+
+			const bool returns = arg(0).kind != Kind::Unit;
+			if (returns) {
+				o << "}\n\nstatic void xt_result_" << id
+				  << "(xport::trace::Frame &f, void *value) {\n\t" << name(t.args[0]) << "(f, f.copy<"
+				  << arg(0).c_name << ">(value));\n";
+			}
+
+			o << "}\n\nstatic const xport::trace::CallbackShape xt_shape_" << id << "{ " << arity
+			  << ", xt_args_" << id << ", " << (returns ? "xt_result_" + std::to_string(id) : "nullptr")
+			  << " };\n";
+			body << "\tf.callback(v, xt_shape_" << id << ");\n";
+			break;
+		}
+		case Kind::Unit:
+			break;
+		}
+
+		o << "\n[[maybe_unused]] static void " << name(id)
+		  << "([[maybe_unused]] xport::trace::Frame &f, void *value) {\n\t[[maybe_unused]] auto &v = "
+		     "*static_cast<"
+		  << t.c_name << " *>(value);\n"
+		  << body.str() << "}\n";
+	}
+}
+
+std::string record_arguments(const Plan &plan, size_t index) {
+	const Function &f = plan.model().functions[index];
+	const auto record = [&](int type, const std::string &pointer) {
+		return "\t\txt_value_" + std::to_string(plan.gad_of[static_cast<size_t>(type)]) + "(xt_call.frame(), " +
+		       pointer + ");\n";
+	};
+
+	std::string out = "#ifdef XT_TRACE\n\txport::trace::Call xt_call(xt_recorder(), \"" + plan.symbols[index] +
+			  "\");\n\tif (xt_call) {\n";
+	if (is_member(f)) {
+		out += "\t\txt_call.frame().handle(self);\n";
+	}
+
+	for (size_t i = 0; i < f.params.size(); i++) {
+		if (takes_input(f.params[i])) {
+			out += record(f.params[i].use.type, "&a" + std::to_string(i));
+		}
+	}
+
+	return out + "\t\txt_call.entered();\n\t}\n#endif\n";
+}
+
+std::string record_results(const Plan &plan, size_t index) {
+	const Function &f = plan.model().functions[index];
+	const Shape shape{plan, plan.model(), f};
+	const auto record = [&](int type, const std::string &pointer) {
+		return "\t\txt_value_" + std::to_string(plan.gad_of[static_cast<size_t>(type)]) + "(xt_call.frame(), " +
+		       pointer + ");\n";
+	};
+
+	std::string out = "#ifdef XT_TRACE\n\tif (xt_call && xt_call.returned(status, *err)) {\n";
+	if (shape.has_result()) {
+		out += record(f.ret.type, "out");
+	}
+
+	for (size_t i = 0; i < f.params.size(); i++) {
+		if (gives_output(f.params[i])) {
+			out += record(f.params[i].use.type, "out" + std::to_string(i));
+		}
+	}
+
+	if (shape.has_box()) {
+		out += "\t\txt_call.attach(release);\n";
+	}
+
+	return out + "\t}\n#endif\n";
+}
+
 class FunctionBody {
 	const Plan &plan_;
 	const Extraction &m_;
@@ -1387,6 +1565,10 @@ std::string layer1_source(const Plan &plan) {
 		o << "#include \"" << include << "\"\n";
 	}
 
+	o << "#ifdef XT_TRACE\n#include \"xport_trace.hpp\"\n\nstatic xport::trace::Recorder *xt_recorder() {\n"
+	  << "\treturn xport::trace::recorder(std::string_view(" << cpp_string(plan.gad_hash) << ", "
+	  << plan.gad_hash.size() << "), " << cpp_string(options.library) << ");\n}\n#endif\n";
+
 	if (options.exception_names == ExceptionNames::Rtti) {
 		o << "\n#if !defined(__cpp_rtti) && !defined(__GXX_RTTI)\n"
 		  << "#error \"xport: frontend.cxx.exception_names = rtti needs an export shim "
@@ -1434,11 +1616,17 @@ xp_pin_nullable(xp_handle h, const xp_type_info *expected, bool writable = true,
 )";
 	convert.emit(o);
 	emit_overrides(o, m);
+	o << "\n#ifdef XT_TRACE";
+	emit_recorders(o, plan);
+	o << "#endif\n";
 	for (size_t c = 0; c < m.classes.size(); c++) {
 		o << "\n// release " << m.classes[c].qualified_name() << "\nextern \"C\" " << release_prototype(plan, c)
-		  << " {\n\treturn xport::guard<xport::NameSource::" << mode_name(options.exception_names)
+		  << " {\n#ifdef XT_TRACE\n\tconst void *object = self.ptr;\n#endif\n"
+		  << "\tconst xp_status status = xport::guard<xport::NameSource::" << mode_name(options.exception_names)
 		  << ">(err, {}, [&] { xport::release_handle<" << m.classes[c].cxx << ">(self, &"
-		  << plan.type_symbols[c] << "); });\n}\n";
+		  << plan.type_symbols[c] << "); });\n"
+		  << "#ifdef XT_TRACE\n\tif (status == XP_OK && xt_recorder() != nullptr) {\n"
+		  << "\t\txt_recorder()->release(object);\n\t}\n#endif\n\treturn status;\n}\n";
 	}
 
 	for (size_t i = 0; i < m.functions.size(); i++) {
@@ -1449,12 +1637,13 @@ xp_pin_nullable(xp_handle h, const xp_type_info *expected, bool writable = true,
 			names.push_back("\"" + t.name + "\"");
 		}
 
-		o << "\n// " << signature_comment(plan, f) << "\nextern \"C\" " << prototype(plan, i)
-		  << " {\n\treturn xport::guard<xport::NameSource::"
+		o << "\n// " << signature_comment(plan, f) << "\nextern \"C\" " << prototype(plan, i) << " {\n"
+		  << record_arguments(plan, i) << "\tconst xp_status status = xport::guard<xport::NameSource::"
 		  << (f.status_only ? "Hardcoded" : mode_name(options.exception_names))
 		  << (types.empty() ? "" : ", " + join(types, ", ")) << ">(err, {"
 		  << (names.empty() ? "" : " " + join(names, ", ") + " ") << "}, [&] {\n"
-		  << FunctionBody(plan, convert, f).text() << "\t});\n}\n";
+		  << FunctionBody(plan, convert, f).text() << "\t});\n"
+		  << record_results(plan, i) << "\treturn status;\n}\n";
 	}
 
 	return o.str();
