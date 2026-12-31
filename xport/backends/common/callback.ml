@@ -1,5 +1,5 @@
 open Gad
-module C = Xport_lang.C
+module C = Lang.C
 
 type argument =
   | Plain of Type.t

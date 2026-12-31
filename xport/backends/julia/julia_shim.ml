@@ -1,7 +1,7 @@
 module Kinds = Xport_backend_common.Kinds
 module Plan = Xport_backend_common.Call_plan
 module Function_shim = Xport_backend_common.Function_shim
-module C = Xport_lang.C
+module C = Lang.C
 open Julia_names
 open Gad
 

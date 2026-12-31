@@ -9,6 +9,7 @@ type expr =
   | Fun of (string * expr option) list * expr list
   | If of expr * expr list * expr list
   | Assign of expr * expr
+  | Super_assign of expr * expr
   | Binary of string * expr * expr
   | Unary of string * expr
   | Block of expr list
@@ -58,7 +59,27 @@ let name s =
   else "`" ^ String.concat "\\`" (String.split_on_char '`' (String.escaped s)) ^ "`"
 ;;
 
-let string s = "\"" ^ String.concat "\\\"" (String.split_on_char '"' (String.escaped s)) ^ "\""
+(* UTF-8 passes through: R reads a backslash followed by digits as octal. *)
+let string s =
+  let b = Buffer.create (String.length s + 2) in
+  let utf_8 = String.is_valid_utf_8 s in
+  Buffer.add_char b '"';
+  String.iter
+    (function
+      | ('"' | '\\') as c ->
+        Buffer.add_char b '\\';
+        Buffer.add_char b c
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\r' -> Buffer.add_string b "\\r"
+      | '\t' -> Buffer.add_string b "\\t"
+      | c when c < ' ' || c = '\127' || (c > '\127' && not utf_8) ->
+        Printf.bprintf b "\\x%02x" (Char.code c)
+      | c -> Buffer.add_char b c)
+    s;
+  Buffer.add_char b '"';
+  Buffer.contents b
+;;
+
 let arg value = { name = None; value }
 let named n value = { name = Some n; value }
 let call f args = Call (Id f, List.map arg args)
@@ -72,7 +93,8 @@ let rec has_block = function
   | Fun _ | If _ | Block _ -> true
   | Call (f, args) -> has_block f || List.exists (fun a -> has_block a.value) args
   | Dollar (e, _) -> has_block e
-  | Index (a, b) | Assign (a, b) | Binary (_, a, b) -> has_block a || has_block b
+  | Index (a, b) | Assign (a, b) | Super_assign (a, b) | Binary (_, a, b) ->
+    has_block a || has_block b
   | Unary (_, a) -> has_block a
   | Id _ | Str _ | Int _ | Lit _ | Raw _ -> false
 ;;
@@ -89,6 +111,7 @@ let rec flat e =
   | Dollar (e, field) -> flat e ^ "$" ^ name field
   | Index (e, i) -> flat e ^ "[[" ^ flat i ^ "]]"
   | Assign (target, value) -> flat target ^ " <- " ^ flat value
+  | Super_assign (target, value) -> flat target ^ " <<- " ^ flat value
   | Binary (op, a, b) -> flat a ^ " " ^ op ^ " " ^ flat b
   | Unary (op, a) -> op ^ flat a
   | Fun _ | If _ | Block _ -> invalid_arg "R.flat"
@@ -140,10 +163,8 @@ let rec lines ~width depth e : string list =
     (match lines ~width depth e with
      | [ single ] -> [ single ^ "$" ^ name field ]
      | many -> many @ [ "$" ^ name field ])
-  | Assign (target, value) ->
-    (match lines ~width depth value with
-     | first :: rest -> (flat target ^ " <- " ^ first) :: rest
-     | [] -> [ flat target ^ " <-" ])
+  | Assign (target, value) -> assignment ~width depth target "<-" value
+  | Super_assign (target, value) -> assignment ~width depth target "<<-" value
   | Binary (op, a, b) ->
     (match lines ~width depth a, lines ~width depth b with
      | [ x ], [ y ] -> [ x ^ " " ^ op ^ " " ^ y ]
@@ -178,6 +199,11 @@ let rec lines ~width depth e : string list =
      | first :: rest -> (op ^ first) :: rest
      | [] -> [ op ])
   | Id _ | Str _ | Int _ | Lit _ | Raw _ -> [ flat e ]
+
+and assignment ~width depth target op value =
+  match lines ~width depth value with
+  | first :: rest -> (flat target ^ " " ^ op ^ " " ^ first) :: rest
+  | [] -> [ flat target ^ " " ^ op ]
 ;;
 
 let print ?(width = 100) e = String.concat "\n" (lines ~width 0 e)

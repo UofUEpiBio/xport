@@ -1,4 +1,4 @@
-module C = Xport_lang.C
+module C = Lang.C
 
 type native =
   { native : Gad.Marshal.native

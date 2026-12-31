@@ -1,6 +1,6 @@
 #pragma once
 
-#include "xt_trace_tags.hpp"
+#include "tracefile_tags.hpp"
 
 #include <cbor.h>
 
@@ -10,10 +10,10 @@
 #include <mutex>
 #include <string_view>
 
-namespace xt::trace {
+namespace tracefile {
 
 // A trace is one indefinite-length CBOR array of records: a header, then the rest in the order they happened. Each
-// record is an array of its tag and its fields. ../ocaml/xt_trace.ml is the reader and changes with this file.
+// record is an array of its tag and its fields. ../ocaml/tracefile.ml is the reader and changes with this file.
 //
 // "call", "callback" and "accessor" open a frame and are followed by their argument values. "done" closes it and is
 // followed by the result, then the out values. Values are flat: the GAD says which records make one up.
@@ -197,4 +197,4 @@ private:
 	std::mutex mutex_;
 };
 
-} // namespace xt::trace
+} // namespace tracefile

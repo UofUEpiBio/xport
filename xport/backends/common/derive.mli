@@ -1,4 +1,4 @@
-module C = Xport_lang.C
+module C = Lang.C
 
 val arg_name : (module Hooks.S) -> Gad.Type.t -> string
 val ret_name : (module Hooks.S) -> Gad.Type.t -> string

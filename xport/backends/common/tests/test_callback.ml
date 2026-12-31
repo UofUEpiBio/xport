@@ -1,6 +1,6 @@
 open Base_quickcheck
 module G = Generator
-module C = Xport_lang.C
+module C = Lang.C
 module Callback = Xport_backend_common.Callback
 module Kinds = Xport_backend_common.Kinds
 

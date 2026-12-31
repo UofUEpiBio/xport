@@ -2,7 +2,7 @@ module Kinds = Xport_backend_common.Kinds
 module Overload = Xport_backend_common.Overload
 module Operators = Xport_backend_common.Operators
 module Select = Xport_backend_common.Select
-module R = Xport_lang.R
+module R = Lang.R
 open R_names
 open Gad
 

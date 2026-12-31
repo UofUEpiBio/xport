@@ -1,5 +1,5 @@
 open Gad
-module C = Xport_lang.C
+module C = Lang.C
 module M = Gad.Marshal
 
 let arg_name (module T : Hooks.S) ty = T.prefix ^ "arg_" ^ T.helper ty

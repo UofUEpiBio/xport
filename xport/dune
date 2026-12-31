@@ -16,8 +16,8 @@
   frontends/cxx/runtime/xport.h
   frontends/cxx/runtime/xport_cxx.hpp
   frontends/cxx/runtime/xport_trace.hpp
-  %{project_root}/trace/runtime/cxx/xt_trace.hpp
-  %{project_root}/trace/runtime/cxx/xt_trace_tags.hpp
+  %{project_root}/tracefile/runtime/cxx/tracefile.hpp
+  %{project_root}/tracefile/runtime/cxx/tracefile_tags.hpp
   backends/r/runtime/xport_r.h
   backends/r/runtime/xport_r.R
   backends/julia/runtime/xport_julia.h
@@ -34,10 +34,10 @@
     (cat frontends/cxx/runtime/xport_cxx.hpp)
     (echo "|embedded_text});\n(\"xport_trace.hpp\", {embedded_text|")
     (cat frontends/cxx/runtime/xport_trace.hpp)
-    (echo "|embedded_text});\n(\"xt_trace.hpp\", {embedded_text|")
-    (cat %{project_root}/trace/runtime/cxx/xt_trace.hpp)
-    (echo "|embedded_text});\n(\"xt_trace_tags.hpp\", {embedded_text|")
-    (cat %{project_root}/trace/runtime/cxx/xt_trace_tags.hpp)
+    (echo "|embedded_text});\n(\"tracefile.hpp\", {embedded_text|")
+    (cat %{project_root}/tracefile/runtime/cxx/tracefile.hpp)
+    (echo "|embedded_text});\n(\"tracefile_tags.hpp\", {embedded_text|")
+    (cat %{project_root}/tracefile/runtime/cxx/tracefile_tags.hpp)
     (echo "|embedded_text});\n(\"xport_r.h\", {embedded_text|")
     (cat backends/r/runtime/xport_r.h)
     (echo "|embedded_text});\n(\"xport_r.R\", {embedded_text|")

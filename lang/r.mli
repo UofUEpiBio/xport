@@ -9,6 +9,7 @@ type expr =
   | Fun of (string * expr option) list * expr list
   | If of expr * expr list * expr list
   | Assign of expr * expr
+  | Super_assign of expr * expr
   | Binary of string * expr * expr
   | Unary of string * expr
   | Block of expr list

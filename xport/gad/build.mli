@@ -10,6 +10,7 @@ type ty =
   | Variant of ty list
   | Tuple of ty list
   | Callback of ty * ty list (** the result and the parameters of a callable *)
+  | Inout of ty (** an argument of a callback that the callback writes *)
 
 type access =
   { own : Gad_schema.ownership

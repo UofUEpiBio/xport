@@ -1,8 +1,8 @@
 open Gad
 
-let julia_code = Xport_lang.Julia.name
-let c_identifier = Xport_lang.C.identifier
-let c_string = Xport_lang.C.string
+let julia_code = Lang.Julia.name
+let c_identifier = Lang.C.identifier
+let c_string = Lang.C.string
 let julia_object scope name = String.concat "_" (scope @ [ name ])
 let julia_function f = julia_object (Function.scope f) (Function.name f)
 let julia_class c = julia_object (Class.scope c) (Class.name c)

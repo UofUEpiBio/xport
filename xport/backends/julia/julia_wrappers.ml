@@ -3,7 +3,7 @@ module Overload = Xport_backend_common.Overload
 module Operators = Xport_backend_common.Operators
 module Select = Xport_backend_common.Select
 module Plan = Xport_backend_common.Call_plan
-module J = Xport_lang.Julia
+module J = Lang.Julia
 open Julia_names
 open Gad
 

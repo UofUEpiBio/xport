@@ -4,5 +4,5 @@
  (deps ../../generate_tags.py ../../tags.json)
  (action
   (with-stdout-to
-   xt_trace_tags.hpp
+   tracefile_tags.hpp
    (run python3 -I ../../generate_tags.py hpp ../../tags.json))))

@@ -1,8 +1,8 @@
 open Gad
 
-let r_code = Xport_lang.R.name
-let c_identifier = Xport_lang.C.identifier
-let c_string = Xport_lang.C.string
+let r_code = Lang.R.name
+let c_identifier = Lang.C.identifier
+let c_string = Lang.C.string
 let r_object scope name = String.concat "_" (scope @ [ name ])
 let r_function f = r_object (Function.scope f) (Function.name f)
 let r_class c = r_object (Class.scope c) (Class.name c)

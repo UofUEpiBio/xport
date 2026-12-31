@@ -28,7 +28,7 @@ test: build
 .PHONY: fmt
 fmt:
 	dune fmt
-	find xport/abi xport/frontends xport/backends trace/runtime -name '*.h' -o -name '*.hpp' -o -name '*.c' -o -name '*.cpp' | xargs "$(CLANG_FORMAT)" -i
+	find xport/abi xport/frontends xport/backends tracefile/runtime -name '*.h' -o -name '*.hpp' -o -name '*.c' -o -name '*.cpp' | xargs "$(CLANG_FORMAT)" -i
 
 .PHONY: clean
 clean:

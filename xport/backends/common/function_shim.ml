@@ -1,5 +1,5 @@
 open Gad
-module C = Xport_lang.C
+module C = Lang.C
 
 let emit target ~has_callbacks f =
   let (module T : Hooks.S) = target in

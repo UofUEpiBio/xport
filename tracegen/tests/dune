@@ -1,0 +1,6 @@
+(library
+ (name tracegen_tests)
+ (libraries tracegen tracefile gad)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane)))

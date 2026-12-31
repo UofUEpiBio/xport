@@ -1,4 +1,4 @@
-module C = Xport_lang.C
+module C = Lang.C
 module Function_shim = Xport_backend_common.Function_shim
 
 let shim f = C.print (Function_shim.emit (module Test_derive.Toy) ~has_callbacks:false f)

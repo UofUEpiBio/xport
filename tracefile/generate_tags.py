@@ -30,7 +30,7 @@ def hpp(names):
         values = "".join(f"\t{name},\n" for name in names[kind])
         enums.append(f"enum class {enum} : uint8_t {{\n{values}}};\n")
 
-    return "#pragma once\n\n#include <cstdint>\n\nnamespace xt::trace {\n\n" + "\n".join(enums) + "\n} // namespace xt::trace\n"
+    return "#pragma once\n\n#include <cstdint>\n\nnamespace tracefile {\n\n" + "\n".join(enums) + "\n} // namespace tracefile\n"
 
 
 def variant(names, kind):

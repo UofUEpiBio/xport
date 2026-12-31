@@ -4,7 +4,7 @@ module Derive = Xport_backend_common.Derive
 module Kinds = Xport_backend_common.Kinds
 open G.Let_syntax
 module Hooks = Xport_backend_common.Hooks
-module C = Xport_lang.C
+module C = Lang.C
 
 let toy_native : Hooks.native =
   { native = Gad.Marshal.Float64

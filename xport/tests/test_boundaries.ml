@@ -8,8 +8,9 @@ let internal =
   ; "gad"
   ; "xport"
   ; "xport_driver"
-  ; "xport_lang"
-  ; "xt_trace"
+  ; "lang"
+  ; "tracefile"
+  ; "tracegen"
   ; "xport_backend_common"
   ; "xport_backend_r"
   ; "xport_backend_julia"
@@ -34,11 +35,20 @@ let allowed =
       ; "xport_backend_julia"
       ; "xport_backend_dot"
       ] )
-  ; "xport_lang", []
-  ; "xt_trace", []
-  ; "xport_backend_common", [ "gad"; "xport_lang" ]
-  ; "xport_backend_r", [ "gad"; "gdecl_rt"; "xport_backend_common"; "xport_lang" ]
-  ; "xport_backend_julia", [ "gad"; "gdecl_rt"; "xport_backend_common"; "xport_lang" ]
+  ; "lang", []
+  ; "tracefile", [] (* The binary shares its library's name. *)
+  ; ( "tracegen"
+    , [ "tracegen"
+      ; "gad"
+      ; "gdecl_rt"
+      ; "tracefile"
+      ; "lang"
+      ; "xport_backend_common"
+      ; "xport_backend_r"
+      ] )
+  ; "xport_backend_common", [ "gad"; "lang" ]
+  ; "xport_backend_r", [ "gad"; "gdecl_rt"; "xport_backend_common"; "lang" ]
+  ; "xport_backend_julia", [ "gad"; "gdecl_rt"; "xport_backend_common"; "lang" ]
   ; "xport_backend_dot", [ "gad" ]
   ; "testkit_qc", []
   ]

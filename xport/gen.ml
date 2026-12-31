@@ -1,7 +1,7 @@
 let ( let* ) = Result.bind
 
 let export_runtime =
-  [ "xport.h"; "xport_cxx.hpp"; "xport_trace.hpp"; "xt_trace.hpp"; "xt_trace_tags.hpp" ]
+  [ "xport.h"; "xport_cxx.hpp"; "xport_trace.hpp"; "tracefile.hpp"; "tracefile_tags.hpp" ]
 ;;
 
 let run o =

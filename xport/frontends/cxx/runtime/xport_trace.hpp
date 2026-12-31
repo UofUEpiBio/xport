@@ -1,8 +1,8 @@
 // Records what crosses the ABI, for export shims compiled with XT_TRACE.
 #pragma once
 
+#include "tracefile.hpp"
 #include "xport_abi.h"
-#include "xt_trace.hpp"
 
 #include <atomic>
 #include <cstdlib>
@@ -19,7 +19,7 @@ using Value = void (*)(class Frame &, void *);
 
 class Recorder {
 public:
-	xt::trace::Writer writer;
+	tracefile::Writer writer;
 	// Held while a record and the values that follow it are written.
 	std::recursive_mutex mutex;
 
@@ -265,7 +265,7 @@ struct AccessorProxy {
 
 	// One operation: its arguments, the call, then its results.
 	template <class Arguments, class Invoke, class Results>
-	xp_status record(xt::trace::Operation operation, xp_error **error, Arguments arguments, Invoke invoke,
+	xp_status record(tracefile::Operation operation, xp_error **error, Arguments arguments, Invoke invoke,
 			 Results results) {
 		const uint64_t seq = recorder.seq();
 		{
@@ -291,7 +291,7 @@ struct AccessorProxy {
 	static xp_status size(void *ctx, size_t *out, xp_error **err) {
 		auto &proxy = *static_cast<AccessorProxy *>(ctx);
 		return proxy.record(
-		    xt::trace::Operation::Size, err, [](Frame &) {},
+		    tracefile::Operation::Size, err, [](Frame &) {},
 		    [&] { return proxy.inner.size(proxy.inner.ctx, out, err); },
 		    [&](Frame &frame) { frame.recorder.writer.count(*out); });
 	}
@@ -299,7 +299,7 @@ struct AccessorProxy {
 	static xp_status get(void *ctx, size_t index, void *out, xp_error **err) {
 		auto &proxy = *static_cast<AccessorProxy *>(ctx);
 		return proxy.record(
-		    xt::trace::Operation::Get, err, [&](Frame &frame) { frame.recorder.writer.count(index); },
+		    tracefile::Operation::Get, err, [&](Frame &frame) { frame.recorder.writer.count(index); },
 		    [&] { return proxy.inner.get(proxy.inner.ctx, index, out, err); },
 		    [&](Frame &frame) { proxy.element(frame, out); });
 	}
@@ -307,7 +307,7 @@ struct AccessorProxy {
 	static xp_status set(void *ctx, size_t index, const void *value, xp_error **err) {
 		auto &proxy = *static_cast<AccessorProxy *>(ctx);
 		return proxy.record(
-		    xt::trace::Operation::Set, err,
+		    tracefile::Operation::Set, err,
 		    [&](Frame &frame) {
 			    frame.recorder.writer.count(index);
 			    proxy.element(frame, const_cast<void *>(value));
@@ -348,7 +348,7 @@ struct AccessorProxy {
 		auto &proxy = *static_cast<AccessorProxy *>(ctx);
 		Visit state{proxy, visit, user};
 		return proxy.record(
-		    xt::trace::Operation::Iterate, err, [](Frame &) {},
+		    tracefile::Operation::Iterate, err, [](Frame &) {},
 		    [&] { return proxy.inner.iterate(proxy.inner.ctx, &element_visited, &state, err); },
 		    [](Frame &) {});
 	}
@@ -367,7 +367,7 @@ struct InoutProxy {
 		{
 			std::lock_guard<std::recursive_mutex> lock(recorder.mutex);
 			Frame frame(recorder, false, false);
-			recorder.writer.accessor(seq, Recorder::thread(), proxy.id, xt::trace::Operation::Set);
+			recorder.writer.accessor(seq, Recorder::thread(), proxy.id, tracefile::Operation::Set);
 			proxy.pointee(frame, const_cast<void *>(updated));
 		}
 

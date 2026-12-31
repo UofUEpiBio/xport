@@ -12,6 +12,7 @@ type ty =
   | Variant of ty list
   | Tuple of ty list
   | Callback of ty * ty list
+  | Inout of ty
 
 type access =
   { own : ownership
@@ -149,6 +150,17 @@ let api ~library ?(classes = []) functions =
             | _ -> "xp_array"
           in
           (Pointer (intern t, i) : type_kind), "pointer", c_name
+        | Inout t ->
+          let writable : indirection =
+            { extent = One
+            ; nullable = false
+            ; writable = true
+            ; lifetime = Call
+            ; aliasing = Unique
+            ; why = { by = Inferred; because = "a writable callback argument" }
+            }
+          in
+          (Pointer (intern t, writable) : type_kind), "inout", "xp_callback_inout"
         | Variant ts -> (Variant (List.map intern ts) : type_kind), "variant", counted "var"
         | Tuple ts -> (Tuple (List.map intern ts) : type_kind), "tuple", counted "tup"
         | Callback (ret, ps) ->

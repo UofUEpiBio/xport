@@ -1,0 +1,3 @@
+(executable
+ (name tracegen)
+ (libraries gad tracegen tracefile))
