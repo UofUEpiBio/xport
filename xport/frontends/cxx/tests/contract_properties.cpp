@@ -5,12 +5,12 @@
 #include "api/form.hpp"
 #include "api/vocabulary.hpp"
 #include "check.hpp"
-#include "consume/contract.hpp"
+#include "contracts/consume.hpp"
+#include "contracts/direction.hpp"
+#include "contracts/ownership.hpp"
+#include "contracts/pointer.hpp"
+#include "contracts/pointer_resolver.hpp"
 #include "contracts/typed.hpp"
-#include "direction/contract.hpp"
-#include "ownership/contract.hpp"
-#include "pointer/contract.hpp"
-#include "pointer/resolver.hpp"
 
 using namespace xport;
 using contracts::FactSet;

@@ -1,5 +1,5 @@
-#ifndef XPORT_CONTRACT_HPP
-#define XPORT_CONTRACT_HPP
+#ifndef XPORT_CONTRACTS_POINTER_HPP
+#define XPORT_CONTRACTS_POINTER_HPP
 
 #include <expected>
 #include <optional>

@@ -1,5 +1,5 @@
-#ifndef XPORT_EXCEPTION_CONTRACT_HPP
-#define XPORT_EXCEPTION_CONTRACT_HPP
+#ifndef XPORT_CONTRACTS_EXCEPTION_HPP
+#define XPORT_CONTRACTS_EXCEPTION_HPP
 
 #include <expected>
 #include <string>

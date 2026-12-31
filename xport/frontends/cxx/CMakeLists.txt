@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
 project(xport_cxx C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -24,15 +24,10 @@ add_library(xport_core STATIC
   src/config/options.cpp src/config/directives.cpp
   src/emission/plan.cpp src/emission/gad_emit.cpp src/emission/export_emit.cpp
   src/emission/symbol.cpp src/emission/tar.cpp
-  src/contracts/engine.cpp
-  src/contracts/parse.cpp
-  src/callback/contract.cpp
-  src/ownership/contract.cpp
-  src/direction/contract.cpp
-  src/exception/contract.cpp
-  src/consume/contract.cpp
-  src/pointer/contract.cpp
-  src/pointer/resolver.cpp
+  src/contracts/engine.cpp src/contracts/parse.cpp
+  src/contracts/callback.cpp src/contracts/consume.cpp src/contracts/direction.cpp
+  src/contracts/exception.cpp src/contracts/ownership.cpp
+  src/contracts/pointer.cpp src/contracts/pointer_resolver.cpp
   src/paths.cpp)
 target_include_directories(xport_core PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/gen ${XPORT_GENERATED_DIR})
 target_link_libraries(xport_core PUBLIC gdecl_rt)
@@ -42,7 +37,11 @@ set(XPORT_PROVIDER_HEADER_PATH "${CMAKE_CURRENT_SOURCE_DIR}/runtime/xport.h")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${XPORT_PROVIDER_HEADER_PATH}")
 file(READ "${XPORT_PROVIDER_HEADER_PATH}" XPORT_PROVIDER_HEADER)
 configure_file(src/ast/provider_header.hpp.in gen/provider_header.hpp @ONLY)
-add_library(xport_ast STATIC src/ast/extract.cpp)
+add_library(xport_ast STATIC
+  src/ast/annotations.cpp src/ast/declarations.cpp src/ast/evidence.cpp
+  src/ast/lowering.cpp src/ast/records.cpp src/ast/types.cpp src/ast/callbacks.cpp
+  src/ast/functions.cpp src/ast/members.cpp
+  src/ast/extract.cpp)
 target_include_directories(xport_ast PUBLIC src)
 target_include_directories(xport_ast PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen")
 target_include_directories(xport_ast SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})

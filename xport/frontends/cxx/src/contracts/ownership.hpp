@@ -1,5 +1,5 @@
-#ifndef XPORT_OWNERSHIP_CONTRACT_HPP
-#define XPORT_OWNERSHIP_CONTRACT_HPP
+#ifndef XPORT_CONTRACTS_OWNERSHIP_HPP
+#define XPORT_CONTRACTS_OWNERSHIP_HPP
 
 #include <expected>
 #include <memory>

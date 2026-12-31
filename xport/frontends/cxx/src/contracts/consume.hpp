@@ -1,5 +1,5 @@
-#ifndef XPORT_CONSUME_CONTRACT_HPP
-#define XPORT_CONSUME_CONTRACT_HPP
+#ifndef XPORT_CONTRACTS_CONSUME_HPP
+#define XPORT_CONTRACTS_CONSUME_HPP
 
 #include <expected>
 #include <optional>

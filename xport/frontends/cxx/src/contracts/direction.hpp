@@ -1,5 +1,5 @@
-#ifndef XPORT_DIRECTION_CONTRACT_HPP
-#define XPORT_DIRECTION_CONTRACT_HPP
+#ifndef XPORT_CONTRACTS_DIRECTION_HPP
+#define XPORT_CONTRACTS_DIRECTION_HPP
 
 #include <expected>
 #include <string>

@@ -1,4 +1,4 @@
-#include "direction/contract.hpp"
+#include "contracts/direction.hpp"
 
 #include "api/vocabulary.hpp"
 

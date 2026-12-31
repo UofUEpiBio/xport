@@ -1,4 +1,4 @@
-#include "ownership/contract.hpp"
+#include "contracts/ownership.hpp"
 
 #include <algorithm>
 

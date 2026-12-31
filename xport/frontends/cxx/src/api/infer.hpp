@@ -5,9 +5,9 @@
 #include <unordered_map>
 
 #include "api/model.hpp"
-#include "consume/contract.hpp"
-#include "direction/contract.hpp"
-#include "ownership/contract.hpp"
+#include "contracts/consume.hpp"
+#include "contracts/direction.hpp"
+#include "contracts/ownership.hpp"
 
 namespace xport {
 

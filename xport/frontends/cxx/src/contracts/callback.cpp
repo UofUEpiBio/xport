@@ -1,4 +1,4 @@
-#include "callback/contract.hpp"
+#include "contracts/callback.hpp"
 
 #include "api/vocabulary.hpp"
 #include "contracts/typed.hpp"

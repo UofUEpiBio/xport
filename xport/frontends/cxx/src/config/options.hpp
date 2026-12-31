@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "config/directives.hpp"
-#include "pointer/contract.hpp"
+#include "contracts/pointer.hpp"
 
 namespace xport {
 

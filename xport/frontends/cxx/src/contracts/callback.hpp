@@ -1,5 +1,5 @@
-#ifndef XPORT_CALLBACK_CONTRACT_HPP
-#define XPORT_CALLBACK_CONTRACT_HPP
+#ifndef XPORT_CONTRACTS_CALLBACK_HPP
+#define XPORT_CONTRACTS_CALLBACK_HPP
 
 #include <expected>
 #include <memory>

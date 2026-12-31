@@ -9,8 +9,8 @@
 
 #include "api/infer.hpp"
 #include "api/model.hpp"
-#include "exception/contract.hpp"
-#include "ownership/contract.hpp"
+#include "contracts/exception.hpp"
+#include "contracts/ownership.hpp"
 
 namespace xport {
 

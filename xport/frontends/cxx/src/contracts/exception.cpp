@@ -1,4 +1,4 @@
-#include "exception/contract.hpp"
+#include "contracts/exception.hpp"
 
 #include "api/vocabulary.hpp"
 #include "contracts/typed.hpp"

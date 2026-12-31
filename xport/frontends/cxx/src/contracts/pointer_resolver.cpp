@@ -1,4 +1,4 @@
-#include "pointer/resolver.hpp"
+#include "contracts/pointer_resolver.hpp"
 
 #include <set>
 

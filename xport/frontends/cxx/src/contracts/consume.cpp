@@ -1,4 +1,4 @@
-#include "consume/contract.hpp"
+#include "contracts/consume.hpp"
 
 #include "api/form.hpp"
 #include "api/vocabulary.hpp"

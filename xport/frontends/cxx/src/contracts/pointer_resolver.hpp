@@ -1,5 +1,5 @@
-#ifndef XPORT_POINTER_CONTRACT_RESOLVER_HPP
-#define XPORT_POINTER_CONTRACT_RESOLVER_HPP
+#ifndef XPORT_CONTRACTS_POINTER_RESOLVER_HPP
+#define XPORT_CONTRACTS_POINTER_RESOLVER_HPP
 
 #include <expected>
 #include <memory>
@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "api/model.hpp"
-#include "pointer/contract.hpp"
+#include "contracts/pointer.hpp"
 
 namespace xport {
 
