@@ -6,5 +6,7 @@ sandbox/out
 *.install
 .DS_Store
 sandbox/out/
+.vscode/
 
-/compile_commands.json
+/*.json
+*.out
