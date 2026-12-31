@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
 project(gdecl_cross CXX)
 set(CMAKE_CXX_STANDARD 23)
 add_subdirectory(${GDECL_RT_DIR} gdecl_rt)
