@@ -15,6 +15,8 @@ This project uses AI tools to assist in its development. Below is an (exhaustive
 - A large amount of test code generation from codebase understanding.
 - Moving C++ testing infrastructure to doctest.
 - Implementing bedrock tracing infrastructure.
+- Clever UTF8 validation.
+- Improving throughput of C++ unwinding through R.
 
 All else is safely assumed to be developed without AI assistance sans the periodic usage of AI as a sounding board.
 
