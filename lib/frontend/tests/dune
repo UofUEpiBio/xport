@@ -1,0 +1,6 @@
+(library
+ (name xport_frontend_tests)
+ (libraries xport_frontend gad settings tar unix)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane)))

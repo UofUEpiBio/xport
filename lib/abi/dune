@@ -1,0 +1,14 @@
+(library
+ (name abi)
+ (libraries tar))
+
+(rule
+ (targets runtime_files.ml)
+ (deps
+  %{project_root}/support/abi/xport_abi.h
+  %{project_root}/support/abi/xport_checks.h
+  %{project_root}/support/abi/xport_utf8.h)
+ (action
+  (with-stdout-to
+   runtime_files.ml
+   (run %{project_root}/bin/embed/embed.exe %{deps}))))

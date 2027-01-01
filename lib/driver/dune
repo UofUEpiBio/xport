@@ -1,0 +1,3 @@
+(library
+ (name xport_driver)
+ (libraries settings xport_frontend xport_bindgen))

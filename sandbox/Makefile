@@ -1,5 +1,5 @@
 ROOT := $(abspath ..)
-XPORT ?= $(ROOT)/_build/default/xport/bin/xport.exe
+XPORT ?= $(ROOT)/_build/default/bin/xport/xport.exe
 XPORT_CXX ?= $(ROOT)/_build/cxx/xport-frontend-cxx
 LANGUAGE ?= r
 

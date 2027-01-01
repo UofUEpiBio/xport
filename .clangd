@@ -1,4 +1,4 @@
 If:
-  PathMatch: xport/frontends/cxx/tests/.*
+  PathMatch: lib/frontend/cxx/tests/.*
 CompileFlags:
   Add: [-U__COUNTER__]

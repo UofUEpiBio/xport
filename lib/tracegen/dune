@@ -1,0 +1,14 @@
+(library
+ (name tracegen)
+ (libraries gad gdecl_rt tracefile lang xport_backend_common xport_backend_r))
+
+(rule
+ (targets replay_runtime.ml)
+ (deps %{project_root}/support/replay/r/replay.R)
+ (action
+  (with-stdout-to
+   replay_runtime.ml
+   (progn
+    (echo "let r = {embedded_text|")
+    (cat %{project_root}/support/replay/r/replay.R)
+    (echo "|embedded_text}\n")))))

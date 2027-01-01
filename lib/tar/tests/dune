@@ -1,0 +1,6 @@
+(library
+ (name tar_tests)
+ (libraries testkit_qc tar base base_quickcheck sexplib0)
+ (inline_tests)
+ (preprocess
+  (pps ppx_jane)))

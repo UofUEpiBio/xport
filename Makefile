@@ -8,10 +8,10 @@ default: build
 .PHONY: configure
 configure:
 	@test -d "$(LLVM)"
-	dune build xport/gad/gad.hpp xport/gad/config.hpp
-	cmake -S xport/frontends/cxx -B $(CXX_BUILD) -G Ninja -DCMAKE_PREFIX_PATH=$(LLVM) \
+	dune build lib/gad/gad.hpp lib/gad/config.hpp
+	cmake -S bin/xport-frontend-cxx -B $(CXX_BUILD) -G Ninja -DCMAKE_PREFIX_PATH=$(LLVM) \
 		-DCMAKE_C_COMPILER=$(LLVM)/bin/clang -DCMAKE_CXX_COMPILER=$(LLVM)/bin/clang++ \
-		-DXPORT_GENERATED_DIR=$(CURDIR)/_build/default/xport/gad > /dev/null
+		-DXPORT_GENERATED_DIR=$(CURDIR)/_build/default/lib/gad > /dev/null
 
 .PHONY: build
 build: configure
@@ -22,13 +22,13 @@ build: configure
 test: build
 	scripts/test_timed.sh
 	ctest --test-dir $(CXX_BUILD) --output-on-failure --parallel
-	LLVM=$(LLVM) gdecl/tests/cross/run.sh
-	Rscript xport/backends/r/tests/overload.R
+	LLVM=$(LLVM) lib/gdecl/tests/cross/run.sh
+	Rscript lib/bindgen/backends/r/tests/overload.R
 
 .PHONY: fmt
 fmt:
 	dune fmt
-	find xport/abi xport/frontends xport/backends tracefile/runtime -name '*.h' -o -name '*.hpp' -o -name '*.c' -o -name '*.cpp' | xargs "$(CLANG_FORMAT)" -i
+	find bin lib/frontend lib/bindgen support -name '*.h' -o -name '*.hpp' -o -name '*.c' -o -name '*.cpp' | xargs "$(CLANG_FORMAT)" -i
 
 .PHONY: clean
 clean:

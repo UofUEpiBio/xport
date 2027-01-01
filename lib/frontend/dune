@@ -1,0 +1,16 @@
+(library
+ (name xport_frontend)
+ (libraries gad gdecl_rt settings tar toml unix))
+
+(rule
+ (targets runtime_files.ml)
+ (deps
+  %{project_root}/support/export/cxx/xport.h
+  %{project_root}/support/export/cxx/xport_cxx.hpp
+  %{project_root}/support/export/cxx/xport_trace.hpp
+  %{project_root}/support/tracefile/cxx/tracefile.hpp
+  %{project_root}/support/tracefile/cxx/tracefile_tags.hpp)
+ (action
+  (with-stdout-to
+   runtime_files.ml
+   (run %{project_root}/bin/embed/embed.exe %{deps}))))

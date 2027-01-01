@@ -1,0 +1,12 @@
+(executable
+ (name xport)
+ (libraries
+  core
+  core_unix.command_unix
+  xport_driver
+  settings
+  xport_frontend
+  explain
+  gad)
+ (preprocess
+  (pps ppx_jane)))

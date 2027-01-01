@@ -1,0 +1,67 @@
+let ( let* ) = Result.bind
+
+let run o ~gad ~gad_cbor ~export_files ~export_runtime =
+  let r_options : Xport_backend_r.options =
+    { s3_structs = Settings.string o "backend.r.value_classes" = "s3"
+    ; custom_print = Settings.strings o "backend.r.custom_print"
+    }
+  in
+  let julia_options : Xport_backend_julia.options =
+    { struct_values = Settings.string o "backend.julia.value_classes" = "struct" }
+  in
+  let runtime_dir = Settings.string o "output.runtime_dir" in
+  let import_dir = Settings.string_opt o "output.import_dir" in
+  let* backend =
+    Option.to_result
+      ~none:(Printf.sprintf "no backend %S" (Settings.string o "backend.name"))
+      (Backend.find
+         ~r_options
+         ~julia_options
+         ~runtime_dir
+         ?import_dir
+         (Settings.string o "backend.name"))
+  in
+  let allow_partial = Settings.bool o "output.allow_partial" in
+  let* backend_files, warnings =
+    Result.map_error (fun e -> backend.name ^ " backend: " ^ e) (backend.generate gad)
+  in
+  let* () =
+    match warnings with
+    | [] -> Ok ()
+    | warnings when allow_partial ->
+      List.iter
+        (fun w -> prerr_endline ("xport: warning: " ^ backend.name ^ " backend: " ^ w))
+        warnings;
+      Ok ()
+    | warnings ->
+      Error
+        (backend.name
+         ^ " backend cannot generate complete bindings:\n  "
+         ^ String.concat "\n  " warnings
+         ^ "\nUse --set output.allow_partial=true to generate partial bindings.")
+  in
+  let* import_runtime = Tar.select Runtime_files.all backend.runtime in
+  let extra =
+    (if Settings.bool o "output.emit_gad"
+     then
+       [ { Tar.path = "gad.cbor"; contents = gad_cbor }
+       ; { Tar.path = "gad.sexp"; contents = Gad.Graph.to_sexp gad ^ "\n" }
+       ]
+     else [])
+    @
+    if Settings.bool o "output.emit_config"
+    then [ { Tar.path = "xport.toml"; contents = Settings.to_toml o } ]
+    else []
+  in
+  let* entries =
+    Tar.mux
+      [ Settings.string o "output.export_dir", export_files
+      ; Option.value ~default:backend.dir import_dir, backend_files
+      ; runtime_dir, Abi.headers
+      ; runtime_dir ^ "/export", export_runtime
+      ; runtime_dir ^ "/import", import_runtime
+      ; "", extra
+      ]
+  in
+  Tar.write entries
+;;

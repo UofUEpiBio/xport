@@ -1,0 +1,22 @@
+(library
+ (name xport_bindgen)
+ (libraries
+  abi
+  gad
+  settings
+  tar
+  xport_backend_r
+  xport_backend_julia
+  xport_backend_dot))
+
+(rule
+ (targets runtime_files.ml)
+ (deps
+  (glob_files %{project_root}/support/import/r/*.h)
+  %{project_root}/support/import/r/xport_r.R
+  %{project_root}/support/import/julia/xport_julia.h
+  %{project_root}/support/import/julia/xport_julia.jl)
+ (action
+  (with-stdout-to
+   runtime_files.ml
+   (run %{project_root}/bin/embed/embed.exe %{deps}))))
