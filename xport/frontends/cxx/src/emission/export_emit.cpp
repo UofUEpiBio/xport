@@ -1130,7 +1130,7 @@ class FunctionBody {
 				line("\tconst size_t length = " + size() + ";");
 			}
 
-			line(std::string(use_size ? "\t" : "") + "if (!(" + test + ")) throw xport::Failure { " +
+			line(std::string(use_size ? "\t" : "") + "if (XP_CHECK_CONTRACT_CONSTRAINTS && !(" + test + ")) throw xport::Failure { " +
 			     std::string(is_result ? "XP_ERR_RESULT_CONSTRAINT" : "XP_ERR_CONSTRAINT") + ", " +
 			     cpp_string("violates " + c.reason) + ", " + cpp_string(subject) + " };");
 			if (use_size) {

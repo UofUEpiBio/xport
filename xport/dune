@@ -13,37 +13,18 @@
  (targets runtime_files.ml)
  (deps
   abi/xport_abi.h
+  abi/xport_checks.h
+  abi/xport_utf8.h
   frontends/cxx/runtime/xport.h
   frontends/cxx/runtime/xport_cxx.hpp
   frontends/cxx/runtime/xport_trace.hpp
   %{project_root}/tracefile/runtime/cxx/tracefile.hpp
   %{project_root}/tracefile/runtime/cxx/tracefile_tags.hpp
-  backends/r/runtime/xport_r.h
+  (glob_files backends/r/runtime/*.h)
   backends/r/runtime/xport_r.R
   backends/julia/runtime/xport_julia.h
   backends/julia/runtime/xport_julia.jl)
  (action
   (with-stdout-to
    runtime_files.ml
-   (progn
-    (echo "let all = [\n(\"xport_abi.h\", {embedded_text|")
-    (cat abi/xport_abi.h)
-    (echo "|embedded_text});\n(\"xport.h\", {embedded_text|")
-    (cat frontends/cxx/runtime/xport.h)
-    (echo "|embedded_text});\n(\"xport_cxx.hpp\", {embedded_text|")
-    (cat frontends/cxx/runtime/xport_cxx.hpp)
-    (echo "|embedded_text});\n(\"xport_trace.hpp\", {embedded_text|")
-    (cat frontends/cxx/runtime/xport_trace.hpp)
-    (echo "|embedded_text});\n(\"tracefile.hpp\", {embedded_text|")
-    (cat %{project_root}/tracefile/runtime/cxx/tracefile.hpp)
-    (echo "|embedded_text});\n(\"tracefile_tags.hpp\", {embedded_text|")
-    (cat %{project_root}/tracefile/runtime/cxx/tracefile_tags.hpp)
-    (echo "|embedded_text});\n(\"xport_r.h\", {embedded_text|")
-    (cat backends/r/runtime/xport_r.h)
-    (echo "|embedded_text});\n(\"xport_r.R\", {embedded_text|")
-    (cat backends/r/runtime/xport_r.R)
-    (echo "|embedded_text});\n(\"xport_julia.h\", {embedded_text|")
-    (cat backends/julia/runtime/xport_julia.h)
-    (echo "|embedded_text});\n(\"xport_julia.jl\", {embedded_text|")
-    (cat backends/julia/runtime/xport_julia.jl)
-    (echo "|embedded_text})]\n")))))
+   (run embed/embed.exe %{deps}))))

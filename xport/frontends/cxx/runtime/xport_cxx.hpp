@@ -31,6 +31,7 @@
 
 #include "xport.h"
 #include "xport_abi.h"
+#include "xport_checks.h"
 
 #if defined(__cpp_rtti) || defined(__GXX_RTTI)
 #define XPORT_HAVE_RTTI 1

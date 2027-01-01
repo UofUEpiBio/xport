@@ -21,8 +21,9 @@ typedef enum xp_error_kind {
 	XP_ERR_NULL_DEREF = 3,
 	XP_ERR_WRONG_TYPE = 4, /* a handle of the wrong class */
 	XP_ERR_UNSUPPORTED = 5,
-	XP_ERR_CONSTRAINT = 6,	     /* an argument broke a constraint of the API contract */
-	XP_ERR_RESULT_CONSTRAINT = 7 /* a result broke one */
+	XP_ERR_CONSTRAINT = 6,	      /* an argument broke a constraint of the API contract */
+	XP_ERR_RESULT_CONSTRAINT = 7, /* a result broke one */
+	XP_ERR_CALLBACK = 8	      /* a consumer callback did not return */
 } xp_error_kind;
 
 typedef int32_t xp_status;

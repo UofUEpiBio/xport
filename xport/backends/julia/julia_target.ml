@@ -29,6 +29,7 @@ let natives : Hooks.native list =
     ; tag = "XP_JL_REAL"
     ; load = C.Raw "double v = xp_jl_real(x);"
     ; is_na = "0"
+    ; is_element_na = "0"
     ; element_type = "double"
     ; each =
         each_element ~bulk:"const double *input = xp_jl_float64_data(x);" ~element_at:(fun i ->
@@ -40,6 +41,7 @@ let natives : Hooks.native list =
     ; tag = "XP_JL_INTEGER"
     ; load = C.Raw "int v = xp_jl_integer(x);"
     ; is_na = "0"
+    ; is_element_na = "0"
     ; element_type = "int"
     ; each =
         each_element ~bulk:"const int *input = xp_jl_int32_data(x);" ~element_at:(fun i ->
@@ -51,6 +53,7 @@ let natives : Hooks.native list =
     ; tag = "XP_JL_LOGICAL"
     ; load = C.Raw "int v = xp_jl_logical(x);"
     ; is_na = "0"
+    ; is_element_na = "0"
     ; element_type = "int"
     ; each =
         each_element ~bulk:"const int *input = NULL;" ~element_at:(fun i ->
@@ -753,6 +756,8 @@ let target ~struct_name : (module Hooks.S) =
       let set_string e = [ eval [%string "xp_jl_set_item(result, i, %{e})"] ]
       let set_item e = eval [%string "xp_jl_set_item(result, i, %{e})"]
       let finish = [ C.Return (Some "result") ]
+      let table_input ~element:_ ~column:_ ~ready:_ ~finish:_ = []
+      let table_output ~element:_ ~size:_ ~get:_ ~scalar:_ = None
     end
   end)
 ;;

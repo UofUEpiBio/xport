@@ -40,6 +40,21 @@ let%test_unit "only a rejected cell is impossible" =
     [ Marshal.Logical; Int32; Float64 ]
 ;;
 
+let%expect_test "a const method stands behind the writable one, whatever it promises not to write" =
+  let open Gad.Build in
+  let model writable = param ~access:{ by_value with writable } "m" (Handle "M") in
+  let call writable = fn "call" [ model writable ] in
+  let a = { (cls "A") with methods = [ call true, false; call false, true ] } in
+  let graph = Fixture.graph ~classes:[ cls "M"; a ] [] in
+  let candidates = List.concat_map Gad.Class.methods (Gad.Api.classes (Gad.Graph.root graph)) in
+  List.iter (fun f -> Printf.printf "%d\n" (Overload.receiver_rank ~candidates f)) candidates;
+  [%expect
+    {|
+    1
+    -1
+    |}]
+;;
+
 let%expect_test "operator detection" =
   let open Gad.Build in
   let other = param "other" (Scalar I32) in

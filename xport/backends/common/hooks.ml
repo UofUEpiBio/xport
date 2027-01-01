@@ -5,6 +5,7 @@ type native =
   ; tag : C.expr
   ; load : C.stmt
   ; is_na : C.expr
+  ; is_element_na : C.expr
   ; element_type : string
   ; each : (C.expr -> C.stmt list) -> C.stmt list
     (* Runs the body for each of the [count] elements of [x], with [i] in scope, given how to load one. *)
@@ -105,6 +106,25 @@ module type S = sig
     val set_string : C.expr -> C.stmt list
     val set_item : C.expr -> C.stmt
     val finish : C.stmt list
+
+    (* A consumer may hold a collection of records as a table, one column per field. [column] converts the
+       [count] values of [x] into [into], running [cleanup] before it rejects one; [ready] runs once [count]
+       is known. *)
+    val table_input
+      :  element:Gad.Type.t
+      -> column:(Gad.Type.t -> into:C.expr -> cleanup:C.stmt list -> C.stmt list)
+      -> ready:C.stmt list
+      -> finish:C.stmt list
+      -> C.stmt list
+
+    (* The body of the output conversion, when such a collection is returned as a table. [scalar] checks one
+       value and stores it in the consumer's representation. *)
+    val table_output
+      :  element:Gad.Type.t
+      -> size:C.expr
+      -> get:C.stmt list
+      -> scalar:(Gad.dtype -> value:C.expr -> into:C.expr -> C.stmt list)
+      -> C.stmt list option
   end
 
   module Handle : sig

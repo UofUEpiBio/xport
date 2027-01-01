@@ -39,19 +39,26 @@ let receiver_writable f =
   self.ty.access.writable
 ;;
 
-let same_inputs a b =
-  let same (x : param) (y : param) =
-    x.name = y.name && Type.equal x.ty.ty y.ty.ty && x.ty.access = y.ty.access
+let const_overload f g =
+  (* [g] may take read-only what [f] writes to, never the other way around. *)
+  let accepts (x : param) (y : param) =
+    x.name = y.name
+    && Type.equal x.ty.ty y.ty.ty
+    && (x.ty.access.writable || not y.ty.access.writable)
+    && { x.ty.access with writable = y.ty.access.writable } = y.ty.access
   in
-  let left = formals a
-  and right = formals b in
-  List.length left = List.length right && List.for_all2 same left right
+  let left = formals f
+  and right = formals g in
+  receiver_writable f
+  && (not (receiver_writable g))
+  && List.length left = List.length right
+  && List.for_all2 accepts left right
 ;;
 
 let receiver_rank ~candidates f =
   if receiver_writable f
   then 1
-  else if List.exists (fun other -> receiver_writable other && same_inputs f other) candidates
+  else if List.exists (fun other -> const_overload other f) candidates
   then -1
   else 0
 ;;

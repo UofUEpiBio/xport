@@ -229,16 +229,7 @@ let score ty =
      | _ -> J.Lit "Inf")
 ;;
 
-let default_arguments = runtime_call "collect_arguments" [ id "args"; id "kwargs" ]
-
-let dispatch
-      ?(arguments = default_arguments)
-      ?(receiver = false)
-      ~score_types
-      ~label
-      ~body
-      candidates
-  =
+let dispatch ?(receiver = false) ~rank ~score_types ~label ~formals ~body candidates =
   let candidate f =
     let scores =
       List.map
@@ -253,12 +244,11 @@ let dispatch
               @ [ test ]))
         (formals_of f)
     in
-    let receiver_score = if receiver then Overload.receiver_rank ~candidates f else 0 in
     runtime_call
       "make_candidate"
       [ J.Vector (List.map (fun n -> J.Str n) (formal_names f))
       ; J.Vector scores
-      ; J.Int receiver_score
+      ; J.Int (if receiver then rank f else 0)
       ]
   in
   let table = J.Vector (List.map candidate candidates) in
@@ -267,7 +257,8 @@ let dispatch
   runtime_call
     "dispatch_overload"
     ([ J.Str label
-     ; arguments
+     ; J.Raw "Any[args...]"
+     ; formals
      ; runtime_call "overload_table" [ J.Str table_id; lambda [] [ table ] ]
      ; lambda [ "i" ] [ J.Index (J.Tuple (List.map invoke candidates), id "i") ]
      ]
@@ -304,9 +295,28 @@ let scalar_type = function
   | F64 -> Named "Float64"
 ;;
 
-let union = function
-  | [ ty ] -> ty
-  | types -> Union types
+let union types =
+  if List.mem Any types
+  then Any
+  else (
+    match types with
+    | [ ty ] -> ty
+    | types -> Union types)
+;;
+
+let rec takes_integer = function
+  | Union ts -> Union ts = Union integers || List.exists takes_integer ts
+  | Named name -> List.mem (Named name) integers
+  | Array t -> takes_integer t
+  | Any | Tuple _ -> false
+;;
+
+(* The shim widens an integer to a float, so a float takes one where nothing else would. *)
+let rec widen_floats = function
+  | Union ts when ts = floats -> Union [ Union integers; Union floats ]
+  | Union ts -> Union (List.map widen_floats ts)
+  | Array t -> Array (widen_floats t)
+  | t -> t
 ;;
 
 let rec signature ~nominal_signature ~exact ty =
@@ -324,6 +334,10 @@ let rec signature ~nominal_signature ~exact ty =
   | Tuple ts -> Tuple (List.map (signature ~nominal_signature ~exact) ts)
   | Optional t -> union [ Named "Nothing"; signature ~nominal_signature ~exact t ]
   | Array (t, _) | Accessor t -> Array (signature ~nominal_signature ~exact t)
+  (* A tagged variant arrives as an index and a value, not as one of its alternatives. *)
+  | Variant ts when Julia_profile.variant_problem ts = None ->
+    let types = List.map (signature ~nominal_signature ~exact) ts in
+    if List.exists takes_integer types then union types else union (List.map widen_floats types)
   | Variant _ | Callback _ | Pointer _ | Unit -> Any
 ;;
 
@@ -350,6 +364,7 @@ let rec disjoint a b =
 
 let rec subtype a b =
   match a, b with
+  | _, Any -> true
   | Union ts, t -> List.for_all (fun x -> subtype x t) ts
   | t, Union ts -> List.exists (subtype t) ts
   | Array a, Array b -> subtype a b
@@ -373,10 +388,16 @@ let typed_formals f types =
   List.map2 (fun name ty -> name ^ "::" ^ signature_text ty) (formal_parameters f) types
 ;;
 
-(* Use broad Julia numeric families when they distinguish the overloads and exact Julia
-   types when the provider overloads on numeric width or array element type. *)
+(* Use broad Julia numeric families when they order the overloads and exact Julia types when the
+   provider overloads on numeric width or array element type. *)
 let native_signatures ~nominal_signature candidates =
-  let broad = List.map (fun f -> f, signatures ~nominal_signature ~exact:false f) candidates in
+  let narrow = List.map (fun f -> f, signatures ~nominal_signature ~exact:false f) candidates in
+  let integer_at i = List.exists (fun (_, types) -> takes_integer (List.nth types i)) narrow in
+  let broad =
+    List.map
+      (fun (f, types) -> f, List.mapi (fun i t -> if integer_at i then t else widen_floats t) types)
+      narrow
+  in
   List.map
     (fun (f, types) ->
        let others =
@@ -385,7 +406,7 @@ let native_signatures ~nominal_signature candidates =
               if Function.export_symbol f = Function.export_symbol g then None else Some ts)
            broad
        in
-       if List.for_all (distinguish types) others
+       if List.for_all (resolvable types) others
        then f, types
        else f, signatures ~nominal_signature ~exact:true f)
     broad
@@ -393,7 +414,10 @@ let native_signatures ~nominal_signature candidates =
 
 let invoke name prefix args = J.Call (id name, List.map J.arg (prefix @ args))
 
-(* Only overloads that can have identical Julia dispatch signatures need the scorer. *)
+(* The const overload that takes the same inputs as [f], reachable only through a read-only handle. *)
+let const_twin candidates f = List.find_opt (Overload.const_overload f) candidates
+
+(* Julia's own dispatch picks the method. Only overloads it cannot order by type need the scorer. *)
 let overloads
       ~nominal_signature
       ~score_types
@@ -402,15 +426,50 @@ let overloads
       ?(prefix = [])
       ?(receiver = false)
       ~body
-      candidates
+      all
   =
+  let twin f = if receiver then const_twin all f else None in
+  let candidates =
+    List.filter
+      (fun g ->
+         not
+           (List.exists
+              (fun f ->
+                 Option.map Function.export_symbol (twin f) = Some (Function.export_symbol g))
+              all))
+      all
+  in
+  let rank f = if twin f = None then Overload.receiver_rank ~candidates:all f else 0 in
+  let body f =
+    match twin f with
+    | None -> body f
+    | Some g -> [ J.If (J.Dot (self_ptr, "read_only"), body g, body f) ]
+  in
+  let self = if prefix = [] then [] else [ id "self" ] in
+  let formals_name = "#" ^ name ^ "#formals" in
+  let by_name values =
+    J.If
+      ( J.Raw "!isempty(kwargs)"
+      , [ return
+            (runtime_call
+               "by_name"
+               [ id name; J.Str label; id formals_name; J.Tuple self; values; id "kwargs" ])
+        ]
+      , [] )
+  in
+  let method_ f formals =
+    J.Function
+      ( name
+      , prefix @ formals @ [ "; kwargs..." ]
+      , by_name (J.Tuple (List.map id (formal_names f))) :: body f )
+  in
   let groups = Overload.groups (fun f -> string_of_int (List.length (formals_of f))) candidates in
   let methods, unresolved =
     List.split
       (List.map
          (fun group ->
             match group with
-            | [ f ] -> [ J.Function (name, prefix @ formal_parameters f, body f) ], []
+            | [ f ] -> [ method_ f (formal_parameters f) ], []
             | _ ->
               let signatures = native_signatures ~nominal_signature group in
               let separated_by test (f, types) =
@@ -424,19 +483,21 @@ let overloads
                 then signatures, []
                 else List.partition (separated_by distinguish) signatures
               in
-              ( List.map
-                  (fun (f, types) -> J.Function (name, prefix @ typed_formals f types, body f))
-                  native
+              ( List.map (fun (f, types) -> method_ f (typed_formals f types)) native
               , List.map fst ambiguous ))
          groups)
   in
-  let fallback =
+  let otherwise =
     match List.concat unresolved with
-    | [] -> []
-    | fs ->
-      [ J.Function (name, prefix @ variadic, [ dispatch ~score_types ~receiver ~label ~body fs ]) ]
+    | [] -> runtime_call "no_match" [ J.Str label; id formals_name; id "args" ]
+    | fs -> dispatch ~rank ~score_types ~receiver ~label ~formals:(id formals_name) ~body fs
   in
-  fallback @ List.concat methods
+  let formals =
+    List.map (fun f -> J.Vector (List.map (fun n -> J.Str n) (formal_names f))) candidates
+  in
+  J.Assign (id formals_name, J.Vector formals)
+  :: J.Function (name, prefix @ variadic, [ by_name (id "args"); otherwise ])
+  :: List.concat methods
 ;;
 
 let overloaded_function ~nominal_signature ~score_types = function
@@ -452,8 +513,14 @@ let overloaded_function ~nominal_signature ~score_types = function
   | [] -> assert false
 ;;
 
+(* A member is its key and the top-level function [getproperty] binds to the object. *)
+let receiver_parameter cname = "self::" ^ J.name cname
+
 let overloaded_method ~nominal_signature ~score_types cname = function
-  | [ f ] -> (Function.name f, lambda (formal_parameters f) (body f)), []
+  | [ f ] ->
+    let name = "#" ^ c_function f in
+    let formals = receiver_parameter cname :: formal_parameters f in
+    (Function.name f, name), [ J.Function (name, formals, body f) ]
   | f :: _ as fs ->
     let label = Function.name f in
     let name = "#" ^ c_function f in
@@ -467,13 +534,12 @@ let overloaded_method ~nominal_signature ~score_types cname = function
         ~score_types
         ~name
         ~label
-        ~prefix:[ "self::" ^ J.name cname ]
+        ~prefix:[ receiver_parameter cname ]
         ~receiver
         ~body
         fs
     in
-    ( (label, lambda variadic [ invoke name [ id "self" ] [ J.Raw "args...; kwargs..." ] ])
-    , definitions )
+    (label, name), definitions
   | [] -> assert false
 ;;
 
@@ -482,9 +548,6 @@ let construct cname value = J.Call (id cname, [ J.arg value ])
 let constructors ~nominal_signature ~score_types c ctors =
   let cname = julia_class c in
   let normal, overrides = List.partition (fun f -> Function.name f = "new") ctors in
-  let dispatch_constructors ?arguments fs =
-    dispatch ~score_types ?arguments ~label:cname ~body:(fun f -> [ call_native f ]) fs
-  in
   match overrides with
   | [] ->
     (match normal with
@@ -528,12 +591,18 @@ let constructors ~nominal_signature ~score_types c ctors =
             "override_table"
             [ id "overrides"; J.Vector (List.map (fun n -> J.Str n) names) ] )
     in
+    let override_name = "#" ^ c_function first ^ "_override" in
+    let override_definitions =
+      overloads
+        ~nominal_signature
+        ~score_types
+        ~name:override_name
+        ~label:cname
+        ~body:(fun f -> [ call_native f ])
+        overrides
+    in
     let overridden =
-      construct
-        cname
-        (dispatch_constructors
-           ~arguments:(runtime_call "collect_arguments" [ id "args"; id "kwargs"; id "callbacks" ])
-           overrides)
+      construct cname (invoke override_name [] [ J.Raw "args...; kwargs..., callbacks..." ])
     in
     let regular_name = "#" ^ c_function first ^ "_regular" in
     let regular_definitions =
@@ -560,11 +629,16 @@ let constructors ~nominal_signature ~score_types c ctors =
         ]
     in
     regular_definitions
+    @ override_definitions
     @ [ J.Function (cname, [ "args..."; "; overrides = nothing"; "kwargs..." ], otherwise) ]
 ;;
 
 let release_member c =
-  "release", lambda [] [ native_call (c_function (Class.release c)) [ self_ptr ]; nothing ]
+  let symbol = c_function (Class.release c) in
+  let name = "#" ^ symbol in
+  ( ("release", name)
+  , J.Function
+      (name, [ receiver_parameter (julia_class c) ], [ native_call symbol [ self_ptr ]; nothing ]) )
 ;;
 
 let with_return exprs =
@@ -614,9 +688,10 @@ let class_ ~nominal_signature ~score_types c ~ctors ~methods ~accessors =
          (overloaded_method ~nominal_signature ~score_types cname)
          (Overload.groups Function.name methods))
   in
-  let members = release_member c :: methods in
+  let release, release_definition = release_member c in
+  let bound (key, name) = key, [ return (runtime_call "BoundMethod" [ id name; id "self" ]) ] in
   let reads =
-    (("ptr", [ return self_ptr ]) :: List.map (fun (key, value) -> key, [ return value ]) members)
+    (("ptr", [ return self_ptr ]) :: List.map bound (release :: methods))
     @ List.map (fun g -> Function.name g, with_return (body g)) getters
   in
   let unknown = runtime_call "no_member" [ J.Str cname; id "name" ] in
@@ -642,7 +717,7 @@ let class_ ~nominal_signature ~score_types c ~ctors ~methods ~accessors =
   let keys = List.map (fun (key, _) -> J.Sym key) reads in
   let properties = [ "self::" ^ J.name cname; "name::Symbol" ] in
   constructors ~nominal_signature ~score_types c ctors
-  @ List.concat definitions
+  @ (release_definition :: List.concat definitions)
   @ [ J.Function ("Base.getproperty", properties, chain reads [ unknown ])
     ; J.Function ("Base.setproperty!", properties @ [ "value" ], chain writes [ unknown ])
     ; J.Assign (J.Call (J.Raw "Base.propertynames", [ receiver ]), J.Tuple keys)

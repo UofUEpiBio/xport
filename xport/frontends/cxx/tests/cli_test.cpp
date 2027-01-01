@@ -88,20 +88,20 @@ inline int record(Range x) { return 2; }
 	REQUIRE(run(scratch, "tar -xf " + quoted(scratch.path("julia.tar")) + " -C " + quoted(scratch.path())).ok);
 	const std::string wrappers = scratch.read("julia/src/toy.jl");
 	CHECK(contains(wrappers, "include(\"../../runtime/import/xport_julia.jl\")"));
-	CHECK(contains(wrappers, "function api_choose(x::Union{Signed,Unsigned})"));
-	CHECK(contains(wrappers, "function api_choose(x::AbstractFloat)"));
-	CHECK(contains(wrappers, "function api_width(x::Int32)"));
-	CHECK(contains(wrappers, "function api_width(x::Int64)"));
-	CHECK(contains(wrappers, "function api_sequence(x::AbstractArray{<:Union{Signed,Unsigned}})"));
-	CHECK(contains(wrappers, "function api_sequence(x::AbstractArray{<:AbstractFloat})"));
-	CHECK(contains(wrappers, "function api_Item(x::Union{Signed,Unsigned})"));
-	CHECK(contains(wrappers, "function api_Item(x::AbstractFloat)"));
-	CHECK(contains(wrappers, "(self::api_Item, x::Union{Signed,Unsigned})"));
-	CHECK(contains(wrappers, "(self::api_Item, x::AbstractFloat)"));
-	CHECK(contains(wrappers, "function api_object(x::Union{api_Item,api_Derived})"));
-	CHECK(contains(wrappers, "function api_object(x::api_Derived)"));
-	CHECK(contains(wrappers, "function api_record(x::NamedTuple{(:x,)})"));
-	CHECK(contains(wrappers, "function api_record(x::NamedTuple{(:low, :high)})"));
+	CHECK(contains(wrappers, "function api_choose(x::Union{Signed,Unsigned}; kwargs...)"));
+	CHECK(contains(wrappers, "function api_choose(x::AbstractFloat; kwargs...)"));
+	CHECK(contains(wrappers, "function api_width(x::Int32; kwargs...)"));
+	CHECK(contains(wrappers, "function api_width(x::Int64; kwargs...)"));
+	CHECK(contains(wrappers, "function api_sequence(x::AbstractArray{<:Union{Signed,Unsigned}}; kwargs...)"));
+	CHECK(contains(wrappers, "function api_sequence(x::AbstractArray{<:AbstractFloat}; kwargs...)"));
+	CHECK(contains(wrappers, "function api_Item(x::Union{Signed,Unsigned}; kwargs...)"));
+	CHECK(contains(wrappers, "function api_Item(x::AbstractFloat; kwargs...)"));
+	CHECK(contains(wrappers, "(self::api_Item, x::Union{Signed,Unsigned}; kwargs...)"));
+	CHECK(contains(wrappers, "(self::api_Item, x::AbstractFloat; kwargs...)"));
+	CHECK(contains(wrappers, "function api_object(x::Union{api_Item,api_Derived}; kwargs...)"));
+	CHECK(contains(wrappers, "function api_object(x::api_Derived; kwargs...)"));
+	CHECK(contains(wrappers, "function api_record(x::NamedTuple{(:x,)}; kwargs...)"));
+	CHECK(contains(wrappers, "function api_record(x::NamedTuple{(:low, :high)}; kwargs...)"));
 	CHECK_FALSE(contains(wrappers, "dispatch_overload"));
 	CHECK_FALSE(contains(scratch.read("julia/src/toy_shim.c"), "xp_jl_score_"));
 	CHECK(std::filesystem::exists(scratch.path("runtime/import/xport_julia.jl")));
@@ -117,8 +117,8 @@ inline int record(Range x) { return 2; }
 	CHECK(
 	    contains(scratch.read("generated/jl/src/toy.jl"), "include(\"../../../shared/rt/import/xport_julia.jl\")"));
 	CHECK(std::filesystem::exists(scratch.path("shared/rt/import/xport_julia.jl")));
-	CHECK(contains(scratch.read("generated/jl/src/toy.jl"), "function api_record(x::api_Point)"));
-	CHECK(contains(scratch.read("generated/jl/src/toy.jl"), "function api_record(x::api_Range)"));
+	CHECK(contains(scratch.read("generated/jl/src/toy.jl"), "function api_record(x::api_Point; kwargs...)"));
+	CHECK(contains(scratch.read("generated/jl/src/toy.jl"), "function api_record(x::api_Range; kwargs...)"));
 }
 
 TEST_CASE("Julia keeps value-based resolution for indistinguishable overloads") {
@@ -138,7 +138,7 @@ inline int choose(double x) { return 3; }
 	scratch.write("julia.tar", generated.out);
 	REQUIRE(run(scratch, "tar -xf " + quoted(scratch.path("julia.tar")) + " -C " + quoted(scratch.path())).ok);
 	const std::string wrappers = scratch.read("julia/src/toy.jl");
-	CHECK(contains(wrappers, "function choose(x::AbstractFloat)"));
+	CHECK(contains(wrappers, "function choose(x::Union{Union{Signed,Unsigned},AbstractFloat}; kwargs...)"));
 	CHECK(contains(wrappers, "XportRuntime.dispatch_overload"));
 	CHECK(contains(wrappers, "xp_jl_score_enum_First"));
 	CHECK(contains(wrappers, "xp_jl_score_enum_Second"));

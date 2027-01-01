@@ -4,6 +4,7 @@
   %{dep:../xport_cxx.hpp}
   %{dep:../xport.h}
   %{dep:../../../../abi/xport_abi.h}
+  %{dep:../../../../abi/xport_checks.h}
   callback_test.cpp
   guard_test.cpp
   handle_test.cpp

@@ -31,6 +31,7 @@ and guard_stmt cleanup = function
       , List.map (fun (c : C.case) -> { c with body = guard cleanup c.body }) cases
       , guard cleanup default )
   | C.Block stmts -> C.Block (guard cleanup stmts)
+  | C.Macro m -> C.Macro { m with body = guard cleanup m.body }
   | stmt -> stmt
 ;;
 
@@ -479,6 +480,84 @@ let is_vector kind =
   | _ -> false
 ;;
 
+(* Converts the [count] elements of [x] into [into], an expression in [i]. *)
+let elements target elem ~into =
+  let (module T : Hooks.S) = target in
+  let kind = T.Collection.vector_kind elem in
+  let loop body =
+    C.For
+      { init = C.Decl { ty = T.Collection.index_type; name = "i"; init = Some "0" }
+      ; cond = "i < count"
+      ; step = "++i"
+      ; body
+      }
+  in
+  match Kinds.kind elem with
+  | Scalar d ->
+    let cases =
+      List.filter_map
+        (fun (n : Hooks.native) ->
+           match M.argument n.native d with
+           | M.Reject -> None
+           | cell ->
+             let store value = C.Assign (into, value) in
+             let statements =
+               match cell with
+               | M.Check_int _ ->
+                 [ raw "low = v < low ? v : low;"
+                 ; raw "high = v > high ? v : high;"
+                 ; store ("(" ^ M.c_type d ^ ")v")
+                 ]
+               | _ -> cell_stmts target ~store d cell
+             in
+             let pass load =
+               [ C.decl ~init:load n.element_type "v"
+               ; C.If (n.is_element_na, [ T.reject "must not contain NA" ], [])
+               ]
+               @ statements
+             in
+             let range_check =
+               match cell with
+               | M.Check_int r ->
+                 [ C.If
+                     ( Printf.sprintf
+                         "count != 0 && (low < %s || high > %s)"
+                         (C.int_literal r.lo)
+                         (C.int_literal r.hi)
+                     , [ T.reject
+                           (Printf.sprintf "must contain only values between %d and %d" r.lo r.hi)
+                       ]
+                     , [] )
+                 ]
+               | _ -> []
+             in
+             Some
+               { C.label = n.tag
+               ; body =
+                   (match cell_cost cell with
+                    | 0 -> []
+                    | cost -> [ C.If ("count != 0", T.note_cost cost, []) ])
+                   @ (match cell with
+                      | M.Check_int _ -> [ raw "int low = INT_MAX, high = INT_MIN;" ]
+                      | _ -> [])
+                   @ n.each pass
+                   @ range_check
+                   @ [ raw "break;" ]
+               })
+        T.Scalar.natives
+    in
+    [ C.Switch (T.Scalar.discriminant, cases, [ T.wrong_kind (expected_description target d) ]) ]
+  | _ ->
+    [ loop
+        (T.Collection.with_item ~kind ~index:"i" (fun item ~cleanup ->
+           guard
+             cleanup
+             (match Kinds.kind elem with
+              | Handle _ -> T.Handle.read item ~var:"element" @ [ C.Assign (into, "element") ]
+              | _ -> [ accept target elem ~value:item ~into ~path:"arg" ])))
+    ]
+;;
+
 let collection_input target ty elem extent ~accessor =
   let (module T : Hooks.S) = target in
   let ct = Type.c_name ty
@@ -490,82 +569,6 @@ let collection_input target ty elem extent ~accessor =
     | Array (inner, _) -> is_vector (Kinds.kind inner)
     | _ -> false
   in
-  let index = T.Collection.index_type in
-  let loop body =
-    C.For
-      { init = C.Decl { ty = index; name = "i"; init = Some "0" }
-      ; cond = "i < count"
-      ; step = "++i"
-      ; body
-      }
-  in
-  let elements =
-    match Kinds.kind elem with
-    | Scalar d ->
-      let cases =
-        List.filter_map
-          (fun (n : Hooks.native) ->
-             match M.argument n.native d with
-             | M.Reject -> None
-             | cell ->
-               let store value = C.Assign ("data[i]", value) in
-               let statements =
-                 match cell with
-                 | M.Check_int _ ->
-                   [ raw "low = v < low ? v : low;"
-                   ; raw "high = v > high ? v : high;"
-                   ; store ("(" ^ M.c_type d ^ ")v")
-                   ]
-                 | _ -> cell_stmts target ~store d cell
-               in
-               let pass load =
-                 [ C.decl ~init:load n.element_type "v"
-                 ; C.If (n.is_na, [ T.reject "must not contain NA" ], [])
-                 ]
-                 @ statements
-               in
-               let range_check =
-                 match cell with
-                 | M.Check_int r ->
-                   [ C.If
-                       ( Printf.sprintf
-                           "count != 0 && (low < %s || high > %s)"
-                           (C.int_literal r.lo)
-                           (C.int_literal r.hi)
-                       , [ T.reject
-                             (Printf.sprintf "must contain only values between %d and %d" r.lo r.hi)
-                         ]
-                       , [] )
-                   ]
-                 | _ -> []
-               in
-               Some
-                 { C.label = n.tag
-                 ; body =
-                     (match cell_cost cell with
-                      | 0 -> []
-                      | cost -> [ C.If ("count != 0", T.note_cost cost, []) ])
-                     @ (match cell with
-                        | M.Check_int _ -> [ raw "int low = INT_MAX, high = INT_MIN;" ]
-                        | _ -> [])
-                     @ n.each pass
-                     @ range_check
-                     @ [ raw "break;" ]
-                 })
-          T.Scalar.natives
-      in
-      [ C.Switch (T.Scalar.discriminant, cases, [ T.wrong_kind (expected_description target d) ]) ]
-    | _ ->
-      [ loop
-          (T.Collection.with_item ~kind ~index:"i" (fun item ~cleanup ->
-             guard
-               cleanup
-               (match Kinds.kind elem with
-                | Handle _ ->
-                  T.Handle.read item ~var:"element" @ [ C.Assign ("data[i]", "element") ]
-                | _ -> [ accept target elem ~value:item ~into:"data[i]" ~path:"arg" ])))
-      ]
-  in
   let dtype =
     match Kinds.kind elem with
     | Scalar d -> upper_dtype d
@@ -576,30 +579,38 @@ let collection_input target ty elem extent ~accessor =
     | Scalar d when not accessor -> T.Collection.view d
     | _ -> []
   in
+  let assign =
+    [ C.Assign
+        ( "*out"
+        , if accessor then T.Collection.accessor_result ~name else T.Collection.array_result ~dtype
+        )
+    ; C.Return (Some "1")
+    ]
+  in
   let scoped =
     T.Collection.alloc ~c_type:ec
-    @ elements
+    @ elements target elem ~into:"data[i]"
     @ (if matrix then T.Collection.end_matrix else [])
-    @ [ C.Assign
-          ( "*out"
-          , if accessor
-            then T.Collection.accessor_result ~name
-            else T.Collection.array_result ~dtype )
-      ; C.Return (Some "1")
-      ]
+    @ assign
+  in
+  let sized =
+    match extent with
+    | Some n ->
+      [ C.If (Printf.sprintf "(size_t)count != %d" n, [ T.reject "has the wrong extent" ], []) ]
+    | None -> []
+  in
+  let table =
+    T.Collection.table_input
+      ~element:elem
+      ~column:(fun field ~into ~cleanup -> guard cleanup (elements target field ~into))
+      ~ready:(sized @ T.Collection.alloc ~c_type:ec)
+      ~finish:assign
   in
   let body =
-    (if matrix then T.Collection.begin_matrix else [])
+    table
+    @ (if matrix then T.Collection.begin_matrix else [])
     @ (if matrix then guard T.Collection.end_matrix else Fun.id)
-        (T.Collection.length ~kind
-         @ (match extent with
-            | Some n ->
-              [ C.If
-                  (Printf.sprintf "(size_t)count != %d" n, [ T.reject "has the wrong extent" ], [])
-              ]
-            | None -> [])
-         @ view
-         @ scoped)
+        (T.Collection.length ~kind @ sized @ view @ scoped)
   in
   let extra = if accessor then [] else T.Collection.extra_params in
   let suffix = if accessor then "" else "_with_storage" in
@@ -627,6 +638,24 @@ let collection_input target ty elem extent ~accessor =
   @ (main :: raising :: plain)
 ;;
 
+(* Checks a scalar the provider returned and stores it as the consumer holds it. *)
+let store_scalar target d ~value ~into =
+  let (module T : Hooks.S) = target in
+  let native, check = T.Scalar.represent d in
+  let n = native_of target native in
+  (match check with
+   | Some r ->
+     [ C.If
+         ( "!(" ^ range_test r value ^ ")"
+         , [ T.result_error
+               (Printf.sprintf "contains an integer outside %s's exact range" T.consumer)
+           ]
+         , [] )
+     ]
+   | None -> [])
+  @ [ C.Assign (into, n.store value) ]
+;;
+
 let collection_output target ty elem ~accessor =
   let (module T : Hooks.S) = target in
   let ec = Type.c_name elem in
@@ -651,40 +680,32 @@ let collection_output target ty elem ~accessor =
   in
   let store =
     match Kinds.kind elem with
-    | Scalar d ->
-      let native, check = T.Scalar.represent d in
-      let n = native_of target native in
-      (match check with
-       | Some r ->
-         [ C.If
-             ( "!(" ^ range_test r "item" ^ ")"
-             , [ T.result_error
-                   (Printf.sprintf "contains an integer outside %s's exact range" T.consumer)
-               ]
-             , [] )
-         ]
-       | None -> [])
-      @ [ C.Assign ("output[i]", n.store "item") ]
+    | Scalar d -> store_scalar target d ~value:"item" ~into:"output[i]"
     | String | Enum _ -> T.Collection.set_string (ret_call target elem ~value:"item")
     | _ -> [ T.Collection.set_item (ret_call target elem ~value:"item") ]
   in
-  [ output_func
-      target
-      ty
-      ([ C.decl ~init:(T.Collection.size ~accessor ~dtype) "size_t" "count" ]
-       @ T.Collection.alloc_result ~kind
-       @ storage
-       @ dense
-       @ [ C.For
-             { init = C.Decl { ty = "size_t"; name = "i"; init = Some "0" }
-             ; cond = "i < count"
-             ; step = "++i"
-             ; body = [ C.decl ec "item" ] @ T.Collection.get ~accessor ~element:ec @ store
-             }
-         ]
-       @ (if matrix then [ T.Collection.rows_to_matrix ] else [])
-       @ T.Collection.finish)
-  ]
+  let size = T.Collection.size ~accessor ~dtype in
+  let get = T.Collection.get ~accessor ~element:ec in
+  match T.Collection.table_output ~element:elem ~size ~get ~scalar:(store_scalar target) with
+  | Some body -> [ output_func target ty body ]
+  | None ->
+    [ output_func
+        target
+        ty
+        ([ C.decl ~init:size "size_t" "count" ]
+         @ T.Collection.alloc_result ~kind
+         @ storage
+         @ dense
+         @ [ C.For
+               { init = C.Decl { ty = "size_t"; name = "i"; init = Some "0" }
+               ; cond = "i < count"
+               ; step = "++i"
+               ; body = [ C.decl ec "item" ] @ get @ store
+               }
+           ]
+         @ (if matrix then [ T.Collection.rows_to_matrix ] else [])
+         @ T.Collection.finish)
+    ]
 ;;
 
 let value_handle target ty cls =

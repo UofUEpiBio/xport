@@ -17,7 +17,10 @@ let release_shim ~has_callbacks c =
          (Function.export_symbol release)
          (if explicit then 1 else 0))
   in
-  let drain = if has_callbacks then [ C.Eval "xp_r_drain_callbacks()" ] else [] in
+  (* A destructor's callback has no entry point to resume its jump at. *)
+  let drain =
+    if has_callbacks then [ C.Eval "xp_r_drop_jump()"; C.Eval "xp_r_drain_callbacks()" ] else []
+  in
   [ C.Func
       { attrs = [ "XP_R_UNUSED"; "static" ]
       ; ret = "void"

@@ -33,6 +33,7 @@ let natives : Hooks.native list =
     ; tag = "REALSXP"
     ; load = C.Raw "double v = REAL(x)[0];"
     ; is_na = "isnan(v) && R_IsNA(v)"
+    ; is_element_na = "XP_CHECK_NA_IN_REALVEC && isnan(v) && R_IsNA(v)"
     ; element_type = "double"
     ; each = each_element ~element_type:"double" ~vector:"REAL"
     ; store = (fun v -> "(double)" ^ v)
@@ -42,6 +43,7 @@ let natives : Hooks.native list =
     ; tag = "INTSXP"
     ; load = C.Raw "int v = INTEGER(x)[0];"
     ; is_na = "v == NA_INTEGER"
+    ; is_element_na = "v == NA_INTEGER"
     ; element_type = "int"
     ; each = each_element ~element_type:"int" ~vector:"INTEGER"
     ; store = (fun v -> "(int)" ^ v)
@@ -51,6 +53,7 @@ let natives : Hooks.native list =
     ; tag = "LGLSXP"
     ; load = C.Raw "int v = LOGICAL(x)[0];"
     ; is_na = "v == NA_LOGICAL"
+    ; is_element_na = "v == NA_LOGICAL"
     ; element_type = "int"
     ; each = each_element ~element_type:"int" ~vector:"LOGICAL"
     ; store = (fun v -> v ^ " != 0")
@@ -67,7 +70,7 @@ let view_f64 =
       {|if (metadata != NULL && metadata->borrow && TYPEOF(x) == REALSXP && !ALTREP(x)) {
 	const double *input = REAL_OR_NULL(x);
 	if (input != NULL) {
-		if (xp_r_any_na_real(input, count)) return xp_r_reject(verdict, arg, "must not contain NA");
+		if (XP_CHECK_NA_IN_REALVEC && xp_r_any_na_real(input, count)) return xp_r_reject(verdict, arg, "must not contain NA");
 		*out = xp_r_collection_array(input, (size_t)count, XP_F64, metadata);
 		return 1;
 	}
@@ -257,6 +260,27 @@ let shim_deferred_result (plan : Plan.result_plan) f =
   thunk, closing
 ;;
 
+(* A record of scalars, strings and enums makes one row of a data frame. *)
+let table_fields element =
+  match Kinds.kind element with
+  | Struct s ->
+    let fields = Struct.fields s in
+    let flat (f : field) =
+      match Kinds.kind f.ty with
+      | Scalar _ | String | Enum _ -> true
+      | _ -> false
+    in
+    if fields <> [] && List.for_all flat fields then Some fields else None
+  | _ -> None
+;;
+
+let column_names fields =
+  C.Raw
+    [%string
+      "static const char *const names[] = {%{String.concat \", \" (List.map (fun (f : field) -> \
+       c_string f.name) fields)}};"]
+;;
+
 let target ~s3_class : (module Hooks.S) =
   (module struct
     let kind = Kinds.kind
@@ -398,7 +422,9 @@ let target ~s3_class : (module Hooks.S) =
         ; "STRSXP", Prefer [ class_name Chr ]
         ; ( "VECSXP"
           , Split
-              { test = "Rf_getAttrib(x, R_NamesSymbol) != R_NilValue"
+              { (* A data frame has names but stands for a collection. *)
+                test =
+                  "!Rf_inherits(x, \"data.frame\") && Rf_getAttrib(x, R_NamesSymbol) != R_NilValue"
               ; yes = class_name List_struct
               ; no = class_name List_tuple
               } )
@@ -627,7 +653,7 @@ let target ~s3_class : (module Hooks.S) =
       let leave_provider = []
 
       let settle =
-        [ eval "xp_r_drain_callbacks()"
+        [ eval "xp_r_settle_callbacks(status, error)"
         ; C.If
             ("status != XP_OK", [ eval "xp_r_raise_export_error(\"callback\", status, error)" ], [])
         ]
@@ -733,7 +759,7 @@ let target ~s3_class : (module Hooks.S) =
                     , [] ))
              else None)
           (Plan.inputs f)
-        @ (if has_callbacks then [ eval "xp_r_drain_callbacks()" ] else [])
+        @ (if has_callbacks then [ eval "xp_r_settle_callbacks(status, err)" ] else [])
         @ [ C.If ("status != XP_OK", [ eval "xp_r_raise_export_error(fn, status, err)" ], []) ]
       ;;
 
@@ -788,7 +814,7 @@ let target ~s3_class : (module Hooks.S) =
       let with_item ~kind ~index body =
         let item =
           if kind = "STRSXP"
-          then [%string "PROTECT(Rf_ScalarString(STRING_ELT(x, %{index})))"]
+          then [%string "PROTECT(Rf_ScalarString(STRING_PTR_RO(x)[%{index}]))"]
           else [%string "PROTECT(VECTOR_ELT(x, %{index}))"]
         in
         (decl_sexp "item" item :: body "item" ~cleanup:[ eval "UNPROTECT(1)" ])
@@ -879,6 +905,98 @@ let target ~s3_class : (module Hooks.S) =
 
       let set_item e = eval [%string "SET_VECTOR_ELT(result, i, %{e})"]
       let finish = [ eval "UNPROTECT(1)"; C.Return (Some "result") ]
+
+      let table_input ~element ~column ~ready ~finish =
+        let read (f : field) =
+          let convert =
+            match Kinds.kind f.ty with
+            | String | Enum _ ->
+              let release = [ eval "UNPROTECT(1)" ] in
+              [ decl_sexp "x" "PROTECT(xp_r_column_text(column))" ]
+              @ [ C.If
+                    ( "!xp_r_try_length(x, STRSXP, &count, verdict, arg)"
+                    , release @ [ C.Return (Some "0") ]
+                    , [] )
+                ]
+              @ column f.ty ~into:("data[i]." ^ f.name) ~cleanup:release
+              @ release
+            | _ ->
+              [ decl_sexp "x" "column"; fail_unless "xp_r_column_plain(x, verdict, arg)" ]
+              @ column f.ty ~into:("data[i]." ^ f.name) ~cleanup:[]
+          in
+          C.Block
+            [ C.Raw "char path[256];"
+            ; eval [%string "snprintf(path, sizeof path, \"%s$%s\", arg, %{c_string f.name})"]
+            ; decl_sexp "column" "R_NilValue"
+            ; fail_unless [%string "xp_r_try_field(x, %{c_string f.name}, &column, verdict, arg)"]
+            ; C.Block (C.decl ~init:"path" "const char *" "arg" :: convert)
+            ]
+        in
+        match table_fields element with
+        | None -> []
+        | Some fields ->
+          let width = List.length fields in
+          [ C.If
+              ( "Rf_inherits(x, \"data.frame\")"
+              , [ column_names fields
+                ; C.decl ~init:"0" "R_xlen_t" "count"
+                ; fail_unless
+                    [%string "xp_r_try_table(x, names, %{width#Int}, &count, verdict, arg)"]
+                ]
+                @ ready
+                @ List.map read fields
+                @ finish
+              , [] )
+          ]
+      ;;
+
+      let table_output ~element ~size ~get ~scalar =
+        let column i (f : field) =
+          let name = [%string "column%{i#Int}"] in
+          let vector = [%string "VECTOR_ELT(result, %{i#Int})"] in
+          match Kinds.kind f.ty with
+          | Scalar d ->
+            let kind, c_type, access =
+              match (R_marshal.result d).native with
+              | M.Logical -> "LGLSXP", "int", "LOGICAL"
+              | Int32 -> "INTSXP", "int", "INTEGER"
+              | Float64 -> "REALSXP", "double", "REAL"
+            in
+            ( kind
+            , C.decl ~init:[%string "%{access}(%{vector})"] (c_type ^ " *") name
+            , scalar d ~value:("item." ^ f.name) ~into:(name ^ "[i]") )
+          | _ ->
+            let value = ret_call f.ty ("item." ^ f.name) "fn" in
+            ( "STRSXP"
+            , decl_sexp name vector
+            , [ eval [%string "SET_STRING_ELT(%{name}, i, STRING_ELT(%{value}, 0))"] ] )
+        in
+        Option.map
+          (fun fields ->
+             let columns = List.mapi column fields in
+             let kinds = String.concat ", " (List.map (fun (kind, _, _) -> kind) columns) in
+             let width = List.length fields in
+             [ C.decl ~init:size "size_t" "count"
+             ; column_names fields
+             ; C.Raw [%string "static const int kinds[] = {%{kinds}};"]
+             ; decl_sexp
+                 "result"
+                 [%string "PROTECT(xp_r_alloc_table(count, %{width#Int}, names, kinds, fn))"]
+             ]
+             @ List.map (fun (_, declare, _) -> declare) columns
+             @ [ C.For
+                   { init = C.Decl { ty = "size_t"; name = "i"; init = Some "0" }
+                   ; cond = "i < count"
+                   ; step = "++i"
+                   ; body =
+                       (C.decl (Type.c_name element) "item" :: get)
+                       @ List.concat_map (fun (_, _, store) -> store) columns
+                   }
+               ; eval "UNPROTECT(1)"
+               ; C.Return (Some "result")
+               ])
+          (table_fields element)
+      ;;
     end
   end)
 ;;

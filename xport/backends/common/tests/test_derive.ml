@@ -11,6 +11,7 @@ let toy_native : Hooks.native =
   ; tag = "TAG"
   ; load = C.Raw "double v = load(x);"
   ; is_na = "na(v)"
+  ; is_element_na = "na(v)"
   ; element_type = "double"
   ; each = (fun body -> body "at(x, i)")
   ; store = (fun v -> v)
@@ -173,6 +174,8 @@ module Toy : Hooks.S = struct
     let set_string _ = []
     let set_item _ = eval "set()"
     let finish = []
+    let table_input ~element:_ ~column:_ ~ready:_ ~finish:_ = []
+    let table_output ~element:_ ~size:_ ~get:_ ~scalar:_ = None
   end
 end
 

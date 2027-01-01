@@ -12,9 +12,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "xport_utf8.h"
+
 #include <julia.h>
 
 #include "xport_abi.h"
+#include "xport_checks.h"
 
 #if defined(__GNUC__)
 #define XP_JL_UNUSED __attribute__((unused))
@@ -221,6 +224,8 @@ XP_JL_UNUSED static const char *xp_jl_kind_name(xp_status status) {
 		return "constraint";
 	case XP_ERR_RESULT_CONSTRAINT:
 		return "result_constraint";
+	case XP_ERR_CALLBACK:
+		return "callback";
 	case XP_OK:
 		break;
 	}
@@ -554,48 +559,6 @@ XP_JL_UNUSED static int xp_jl_is_absent(jl_value_t *x) {
 	return x == jl_nothing || strcmp(jl_typeof_str(x), "Missing") == 0;
 }
 
-XP_JL_UNUSED static int xp_jl_valid_utf8(const char *s, size_t len) {
-	const unsigned char *p = (const unsigned char *)s;
-	size_t i = 0;
-	while (i < len) {
-		unsigned char c = p[i];
-		size_t extra;
-		uint32_t min, cp;
-		if (c < 0x80) {
-			i++;
-			continue;
-		} else if ((c & 0xE0) == 0xC0) {
-			extra = 1, min = 0x80, cp = c & 0x1F;
-		} else if ((c & 0xF0) == 0xE0) {
-			extra = 2, min = 0x800, cp = c & 0x0F;
-		} else if ((c & 0xF8) == 0xF0) {
-			extra = 3, min = 0x10000, cp = c & 0x07;
-		} else {
-			return 0;
-		}
-
-		if (i + extra >= len) {
-			return 0;
-		}
-
-		for (size_t k = 1; k <= extra; k++) {
-			if ((p[i + k] & 0xC0) != 0x80) {
-				return 0;
-			}
-
-			cp = (cp << 6) | (p[i + k] & 0x3F);
-		}
-
-		if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
-			return 0;
-		}
-
-		i += extra + 1;
-	}
-
-	return 1;
-}
-
 /* A string is viewed in place: its argument stays rooted by the caller for the whole call. */
 XP_JL_UNUSED static int xp_jl_try_arg_str(jl_value_t *x, xp_str *out, xp_jl_verdict *verdict, const char *arg) {
 	if (!jl_is_string(x)) {
@@ -604,7 +567,7 @@ XP_JL_UNUSED static int xp_jl_try_arg_str(jl_value_t *x, xp_str *out, xp_jl_verd
 
 	const char *text = jl_string_ptr(x);
 	const size_t len = jl_string_len(x);
-	if (!xp_jl_valid_utf8(text, len)) {
+	if (XP_CHECK_UTF8_IN && !xp_utf8_valid(text, len)) {
 		return xp_jl_reject(verdict, arg, "must be valid UTF-8 text");
 	}
 
@@ -624,7 +587,7 @@ XP_JL_UNUSED static xp_str xp_jl_arg_str(jl_value_t *x, const char *fn, const ch
 }
 
 XP_JL_UNUSED static jl_value_t *xp_jl_ret_str(xp_str s, const char *fn) {
-	if (s.len > 0 && (s.data == NULL || !xp_jl_valid_utf8(s.data, s.len))) {
+	if (s.len > 0 && (s.data == NULL || (XP_CHECK_UTF8_OUT && !xp_utf8_valid(s.data, s.len)))) {
 		xp_jl_result_error(fn, "must be valid UTF-8 text");
 	}
 

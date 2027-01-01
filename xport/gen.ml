@@ -46,7 +46,7 @@ let run o =
          ^ String.concat "\n  " warnings
          ^ "\nUse --set output.allow_partial=true to generate partial bindings.")
   in
-  let* abi = Runtime.files [ "xport_abi.h" ] in
+  let* abi = Runtime.files [ "xport_abi.h"; "xport_checks.h"; "xport_utf8.h" ] in
   let* export_runtime = Runtime.files export_runtime in
   let* import_runtime = Runtime.files backend.runtime in
   let extra =

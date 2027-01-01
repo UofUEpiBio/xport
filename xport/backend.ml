@@ -10,7 +10,16 @@ type t =
 let r options =
   { name = "r"
   ; dir = "r"
-  ; runtime = [ "xport_r.h" ]
+  ; runtime =
+      [ "xport_r.h"
+      ; "xport_r_arrays.h"
+      ; "xport_r_base.h"
+      ; "xport_r_callbacks.h"
+      ; "xport_r_errors.h"
+      ; "xport_r_handles.h"
+      ; "xport_r_snapshots.h"
+      ; "xport_r_values.h"
+      ]
   ; generate =
       (fun g ->
         let* generated = Xport_backend_r.generate ~options g in

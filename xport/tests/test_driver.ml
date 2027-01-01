@@ -156,7 +156,16 @@ let%expect_test "the whole driver: config, fake frontend, R backend, one determi
     runtime/export/xport_cxx.hpp
     runtime/export/xport_trace.hpp
     runtime/import/xport_r.h
+    runtime/import/xport_r_arrays.h
+    runtime/import/xport_r_base.h
+    runtime/import/xport_r_callbacks.h
+    runtime/import/xport_r_errors.h
+    runtime/import/xport_r_handles.h
+    runtime/import/xport_r_snapshots.h
+    runtime/import/xport_r_values.h
     runtime/xport_abi.h
+    runtime/xport_checks.h
+    runtime/xport_utf8.h
     xport.toml
     deterministic: true
     path collision: r/NAMESPACE is produced twice
