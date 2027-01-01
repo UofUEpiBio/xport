@@ -101,7 +101,8 @@ inline Recorder *recorder(std::string_view gad_hash, std::string_view library) {
 struct CallbackShape {
 	size_t arity;
 	void (*args)(Frame &, const void **);
-	Value result;
+	// Records the value and points at the copy the library is to read.
+	void (*result)(Frame &, const void **);
 };
 
 class Frame {
@@ -183,6 +184,8 @@ struct CallbackProxy {
 	const CallbackShape &shape;
 	xp_callback inner;
 	uint64_t id;
+	// The library's own function, which the consumer calls, so the handles passed to it exist already.
+	bool from_library;
 	std::atomic<size_t> references{1};
 
 	static void drop(CallbackProxy *proxy) {
@@ -220,11 +223,17 @@ struct CallbackProxy {
 		auto &reply = *static_cast<Reply *>(context);
 		Recorder &recorder = reply.proxy.recorder;
 		if (!reply.recorded && value != nullptr && reply.proxy.shape.result != nullptr) {
-			std::lock_guard<std::recursive_mutex> lock(recorder.mutex);
-			Frame frame(recorder, false, false);
-			recorder.writer.done(reply.seq);
-			reply.proxy.shape.result(frame, const_cast<void *>(value));
-			reply.recorded = true;
+			// The library reads the result while the sink runs, so what it reads through stays wrapped
+			// until then.
+			Frame frame(recorder, true, reply.proxy.from_library);
+			{
+				std::lock_guard<std::recursive_mutex> lock(recorder.mutex);
+				recorder.writer.done(reply.seq);
+				reply.proxy.shape.result(frame, &value);
+				reply.recorded = true;
+			}
+
+			return reply.sink(reply.context, value, error);
 		}
 
 		return reply.sink(reply.context, value, error);
@@ -236,7 +245,7 @@ struct CallbackProxy {
 		Recorder &recorder = proxy.recorder;
 		const uint64_t seq = recorder.seq();
 		std::vector<const void *> passed(args, args + proxy.shape.arity);
-		Frame frame(recorder, false, true);
+		Frame frame(recorder, false, !proxy.from_library);
 		{
 			std::lock_guard<std::recursive_mutex> lock(recorder.mutex);
 			recorder.writer.callback(seq, Recorder::thread(), proxy.id);
@@ -262,6 +271,8 @@ struct AccessorProxy {
 	xp_accessor inner;
 	Value element;
 	uint64_t id;
+	// Proxies for the accessors and callbacks read out of this one, which last as long as it does.
+	std::vector<std::shared_ptr<void>> read = {};
 
 	// One operation: its arguments, the call, then its results.
 	template <class Arguments, class Invoke, class Results>
@@ -280,9 +291,11 @@ struct AccessorProxy {
 		if (status != XP_OK) {
 			recorder.failure(seq, status, error != nullptr ? *error : nullptr);
 		} else {
-			Frame frame(recorder, false, true);
+			// Only accessors the caller passed in are wrapped, so the handles read from one already exist.
+			Frame frame(recorder, true, false);
 			recorder.writer.done(seq);
 			results(frame);
+			read.insert(read.end(), frame.keep.begin(), frame.keep.end());
 		}
 
 		return status;
@@ -302,55 +315,6 @@ struct AccessorProxy {
 		    tracefile::Operation::Get, err, [&](Frame &frame) { frame.recorder.writer.count(index); },
 		    [&] { return proxy.inner.get(proxy.inner.ctx, index, out, err); },
 		    [&](Frame &frame) { proxy.element(frame, out); });
-	}
-
-	static xp_status set(void *ctx, size_t index, const void *value, xp_error **err) {
-		auto &proxy = *static_cast<AccessorProxy *>(ctx);
-		return proxy.record(
-		    tracefile::Operation::Set, err,
-		    [&](Frame &frame) {
-			    frame.recorder.writer.count(index);
-			    proxy.element(frame, const_cast<void *>(value));
-		    },
-		    [&] { return proxy.inner.set(proxy.inner.ctx, index, value, err); }, [](Frame &) {});
-	}
-
-	struct Visit {
-		AccessorProxy &proxy;
-		xp_status (*visit)(void *, const void *);
-		void *user;
-	};
-
-	// Each element visited is a frame of its own, as the visitor may call back into the library.
-	static xp_status element_visited(void *user, const void *value) {
-		auto &state = *static_cast<Visit *>(user);
-		Recorder &recorder = state.proxy.recorder;
-		const uint64_t seq = recorder.seq();
-		{
-			std::lock_guard<std::recursive_mutex> lock(recorder.mutex);
-			Frame frame(recorder, false, true);
-			recorder.writer.callback(seq, Recorder::thread(), state.proxy.id);
-			state.proxy.element(frame, const_cast<void *>(value));
-		}
-
-		const xp_status status = state.visit(state.user, value);
-		std::lock_guard<std::recursive_mutex> lock(recorder.mutex);
-		if (status != XP_OK) {
-			recorder.failure(seq, status, nullptr);
-		} else {
-			recorder.writer.done(seq);
-		}
-
-		return status;
-	}
-
-	static xp_status iterate(void *ctx, xp_status (*visit)(void *, const void *), void *user, xp_error **err) {
-		auto &proxy = *static_cast<AccessorProxy *>(ctx);
-		Visit state{proxy, visit, user};
-		return proxy.record(
-		    tracefile::Operation::Iterate, err, [](Frame &) {},
-		    [&] { return proxy.inner.iterate(proxy.inner.ctx, &element_visited, &state, err); },
-		    [](Frame &) {});
 	}
 };
 
@@ -421,7 +385,7 @@ inline void Frame::callback(xp_callback &value, const CallbackShape &shape) {
 		return;
 	}
 
-	auto *proxy = new detail::CallbackProxy{recorder, shape, value, id};
+	auto *proxy = new detail::CallbackProxy{recorder, shape, value, id, fresh};
 	// An argument's first reference lasts for the call; a result's belongs to the consumer.
 	if (!fresh) {
 		keep.push_back(std::shared_ptr<void>(
@@ -443,8 +407,6 @@ inline void Frame::accessor(xp_accessor &value, Value element) {
 	value.ctx = proxy.get();
 	value.size = value.size != nullptr ? &detail::AccessorProxy::size : nullptr;
 	value.get = value.get != nullptr ? &detail::AccessorProxy::get : nullptr;
-	value.set = value.set != nullptr ? &detail::AccessorProxy::set : nullptr;
-	value.iterate = value.iterate != nullptr ? &detail::AccessorProxy::iterate : nullptr;
 }
 
 // Changes `value`, so it has to be a copy when the original is not to change.

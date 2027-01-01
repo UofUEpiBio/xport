@@ -18,6 +18,7 @@
 #include <tuple>
 #include <type_traits>
 #include <typeinfo>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,7 @@
 #endif
 #endif
 
+#include "xport.h"
 #include "xport_abi.h"
 
 #if defined(__cpp_rtti) || defined(__GXX_RTTI)
@@ -217,6 +219,14 @@ public:
 
 	xp_str copy(std::string_view value) { return to_str(storage_.emplace_back(value)); }
 
+	// Takes over a value the caller has finished with, keeping it as long as this storage.
+	template <class T> T &hold(T &&value) {
+		auto owned = std::make_shared<T>(std::forward<T>(value));
+		T &held = *owned;
+		buffers_.emplace_back(std::move(owned));
+		return held;
+	}
+
 	template <class T> T *allocate(size_t count) {
 		auto buffer = std::make_unique<T[]>(count);
 		T *data = buffer.get();
@@ -360,8 +370,6 @@ template <class T> xp_accessor collection_accessor(T *data, size_t size, ResultS
 		    ::memcpy(out, buffer.data + index, sizeof(T));
 		    return XP_OK;
 	    },
-	    nullptr,
-	    nullptr,
 	    {nullptr, nullptr},
 	};
 }
@@ -385,11 +393,36 @@ template <class T> xp_array collection_array(T *data, size_t size, xp_dtype dtyp
 	};
 }
 
-template <class Native, class Abi, class Codec> struct Callback;
+// A signature without the const that a callable type may put on it.
+template <class Signature> struct plain_signature {
+	using type = Signature;
+};
+template <class Result, class... Args> struct plain_signature<Result(Args...) const> {
+	using type = Result(Args...);
+};
 
-template <class Result, class... Args, class AbiResult, class... AbiArgs, class Codec>
-struct Callback<std::function<Result(Args...)>, AbiResult(AbiArgs...), Codec> {
-	using Function = std::function<Result(Args...)>;
+// What a callable shape calls, and the type that owns a callback converted for it.
+template <class Native, class Shape = typename adapt<Native>::shape> struct callable_traits;
+template <class Native, class S> struct callable_traits<Native, shapes::function<S>> {
+	using signature = typename plain_signature<S>::type;
+	using owner = Native;
+};
+template <class Native, class S> struct callable_traits<Native, shapes::function_view<S>> {
+	using signature = typename plain_signature<S>::type;
+	using owner = std::function<signature>;
+};
+
+template <class Native, class Abi, class Codec, class Signature = typename callable_traits<Native>::signature>
+struct Callback;
+
+// Lays the library's view over a callback that lasts for the call.
+template <class View, class Function> View lend(Function &function) {
+	return function ? View(adapt<View>::over(function)) : View{};
+}
+
+template <class Native, class Result, class... Args, class AbiResult, class... AbiArgs, class Codec>
+struct Callback<Native, AbiResult(AbiArgs...), Codec, Result(Args...)> {
+	using Function = typename callable_traits<Native>::owner;
 	using ResultValue = std::conditional_t<std::is_void_v<Result>, bool, Result>;
 
 	static void check(xp_status status, xp_error *error) {
@@ -464,10 +497,11 @@ struct Callback<std::function<Result(Args...)>, AbiResult(AbiArgs...), Codec> {
 		});
 
 		auto retained = std::make_shared<ResultStorage>();
-		return [callback, owner = std::move(owner), retained = std::move(retained)](Args... args) -> Result {
-			return call(callback, *retained, std::index_sequence_for<Args...>{},
-				    std::forward<Args>(args)...);
-		};
+		return adapt<Function>::build(
+		    [callback, owner = std::move(owner), retained = std::move(retained)](Args... args) -> Result {
+			    return call(callback, *retained, std::index_sequence_for<Args...>{},
+					std::forward<Args>(args)...);
+		    });
 	}
 
 	struct State {
@@ -503,7 +537,7 @@ struct Callback<std::function<Result(Args...)>, AbiResult(AbiArgs...), Codec> {
 	}
 
 	static xp_callback to_c(Function function) {
-		if (!function) {
+		if (adapt<Function>::empty(function)) {
 			return {};
 		}
 
@@ -581,7 +615,7 @@ struct PinToken {
 
 struct BorrowSource {
 	std::shared_ptr<const BorrowSource> parent;
-	std::weak_ptr<const void> weak_object;
+	std::function<std::shared_ptr<const void>()> weak_object;
 	bool weak = false;
 	bool valid = true;
 
@@ -597,7 +631,7 @@ template <class T> struct Slot {
 	std::shared_ptr<PinState> pins;
 	std::unique_ptr<T> owned;
 	std::shared_ptr<T> shared;
-	std::weak_ptr<T> weak;
+	std::function<std::shared_ptr<T>()> weak;
 	std::shared_ptr<BorrowSource> source;
 	T *borrowed = nullptr;
 
@@ -705,12 +739,175 @@ template <class T> Slot<T> &live_slot(xp_handle h, const xp_type_info *expected)
 
 } // namespace detail
 
+// Bulk copies, for the sequences whose adapter has contiguous storage. False if it has none.
+template <class X, class T, class = void> struct has_copy : std::false_type {};
+template <class X, class T>
+struct has_copy<X, T, std::void_t<decltype(adapt<X>::copy(std::declval<const T *>(), size_t{}))>> : std::true_type {};
+
+template <class X, class = void> struct has_data : std::false_type {};
+template <class X>
+struct has_data<X, std::void_t<decltype(adapt<X>::data(std::declval<const X &>()))>> : std::true_type {};
+
+template <class X, class T> bool copy_in(X &out, const T *data, size_t size) {
+	if constexpr (has_copy<X, T>::value) {
+		out = adapt<X>::copy(data, size);
+		return true;
+	} else {
+		return false;
+	}
+}
+
+template <class X, class T> bool copy_out(const X &value, T *out) {
+	if constexpr (has_data<X>::value) {
+		if (const size_t size = adapt<X>::size(value); size != 0) {
+			::memcpy(out, adapt<X>::data(value), size * sizeof(T));
+		}
+
+		return true;
+	} else {
+		return false;
+	}
+}
+
+template <class Shape> struct is_sequence_shape : std::false_type {};
+template <class T, size_t E> struct is_sequence_shape<shapes::sequence<T, E>> : std::true_type {};
+
+template <class X, class = void> struct has_sequence_adapter : std::false_type {};
+template <class X>
+struct has_sequence_adapter<X, std::void_t<typename adapt<X>::shape>> : is_sequence_shape<typename adapt<X>::shape> {};
+
+template <class T, class = void> struct is_resizable_sequence : std::false_type {};
+template <class T>
+struct is_resizable_sequence<T, std::void_t<decltype(std::declval<T &>().resize(size_t{}))>>
+    : std::bool_constant<!std::is_same_v<T, std::string>> {};
+
+template <class X> size_t length_of(const X &value) {
+	if constexpr (has_sequence_adapter<X>::value) {
+		return adapt<X>::size(value);
+	} else {
+		return value.size();
+	}
+}
+
+// The library may index a sequence it passed out by the length it had, so a callback can't change it.
+template <class T> void write_back(T &target, T value) {
+	if constexpr (has_sequence_adapter<T>::value || is_resizable_sequence<T>::value) {
+		const size_t before = length_of(target);
+		if (before != 0 && before != length_of(value)) {
+			throw Failure{XP_ERR_INVALID_ARGUMENT, "a callback changed the length of " +
+								   std::to_string(before) + " elements to " +
+								   std::to_string(length_of(value))};
+		}
+	}
+
+	target = std::move(value);
+}
+
+template <class C> void assign_container(C &target, const C &values) { target = values; }
+
 template <class T, class... Args> std::unique_ptr<T> construct(Args &&...args) {
 	if constexpr (std::is_constructible_v<T, Args...>) {
 		return std::make_unique<T>(std::forward<Args>(args)...);
 	} else {
 		throw Failure{XP_ERR_UNSUPPORTED, "the native constructor call is ambiguous or inaccessible"};
 	}
+}
+
+// The handle table holds std pointers, so a library's own pointer travels inside one. This records which, to give
+// the library back its own pointer. It needs no RTTI, which such libraries often build without.
+template <class Pointer, class T> struct Originals {
+	struct Entry {
+		std::weak_ptr<T> owner;
+		std::weak_ptr<Pointer> original;
+	};
+
+	std::mutex mutex;
+	std::unordered_multimap<const T *, Entry> entries;
+
+	// Never destroyed: a handle may be released during exit.
+	static Originals &get() {
+		static auto *originals = new Originals;
+		return *originals;
+	}
+};
+
+template <class Pointer, class T> struct Held {
+	std::shared_ptr<Pointer> pointer;
+	T *object;
+
+	void operator()(const void *) {
+		pointer.reset();
+		auto &originals = Originals<Pointer, T>::get();
+		const std::lock_guard<std::mutex> lock(originals.mutex);
+		auto [entry, end] = originals.entries.equal_range(object);
+		while (entry != end) {
+			entry = entry->second.owner.expired() ? originals.entries.erase(entry) : std::next(entry);
+		}
+	}
+};
+
+template <class Pointer> auto to_shared(Pointer pointer) {
+	using T = std::remove_pointer_t<decltype(adapt<Pointer>::get(pointer))>;
+	if constexpr (std::is_same_v<Pointer, std::shared_ptr<T>>) {
+		return pointer;
+	} else {
+		T *object = adapt<Pointer>::get(pointer);
+		if (object == nullptr) {
+			return std::shared_ptr<T>();
+		}
+
+		auto original = std::make_shared<Pointer>(std::move(pointer));
+		std::shared_ptr<T> shared(object, Held<Pointer, T>{original, object});
+		auto &originals = Originals<Pointer, T>::get();
+		const std::lock_guard<std::mutex> lock(originals.mutex);
+		originals.entries.emplace(object, typename Originals<Pointer, T>::Entry{shared, original});
+		return shared;
+	}
+}
+
+template <class Pointer, class T, class = void> struct has_share : std::false_type {};
+template <class Pointer, class T>
+struct has_share<Pointer, T, std::void_t<decltype(adapt<Pointer>::share(std::declval<std::shared_ptr<T>>()))>>
+    : std::true_type {};
+
+template <class Pointer, class T> Pointer from_shared(std::shared_ptr<T> object) {
+	if constexpr (std::is_same_v<Pointer, std::shared_ptr<T>>) {
+		return object;
+	} else {
+		if (!object) {
+			return Pointer{};
+		}
+
+		{
+			auto &originals = Originals<Pointer, T>::get();
+			const std::lock_guard<std::mutex> lock(originals.mutex);
+			auto [entry, end] = originals.entries.equal_range(object.get());
+			for (; entry != end; ++entry) {
+				const auto &owner = entry->second.owner;
+				if (!owner.owner_before(object) && !object.owner_before(owner)) {
+					if (const auto original = entry->second.original.lock()) {
+						return *original;
+					}
+				}
+			}
+		}
+
+		if constexpr (has_share<Pointer, T>::value) {
+			return adapt<Pointer>::share(std::move(object));
+		} else {
+			throw Failure{XP_ERR_INVALID_ARGUMENT,
+				      "the library's pointer type cannot take over an object it did not hand out"};
+		}
+	}
+}
+
+template <class Pointer> auto to_unique(Pointer pointer) {
+	using T = std::remove_pointer_t<decltype(adapt<Pointer>::release(pointer))>;
+	return std::unique_ptr<T>(adapt<Pointer>::release(pointer));
+}
+
+template <class Pointer, class T> Pointer from_unique(std::unique_ptr<T> object) {
+	return adapt<Pointer>::adopt(object.release());
 }
 
 template <class T> xp_handle new_owned(std::unique_ptr<T> object, const xp_type_info *type) {
@@ -739,10 +936,12 @@ template <class T> xp_handle new_shared(std::shared_ptr<T> object, const xp_type
 	return detail::make(slot, type);
 }
 
-template <class T> xp_handle new_weak(std::weak_ptr<T> object, const xp_type_info *type) {
+// A weak slot holds how to lock the pointer, whichever library's it is.
+template <class Weak> xp_handle new_weak(Weak object, const xp_type_info *type) {
+	using T = typename decltype(to_shared(adapt<Weak>::lock(object)))::element_type;
 	auto *slot = new Slot<T>;
 	slot->kind = Slot<T>::Kind::Weak;
-	slot->weak = std::move(object);
+	slot->weak = [object = std::move(object)] { return to_shared(adapt<Weak>::lock(object)); };
 	return detail::make(slot, type);
 }
 
@@ -765,9 +964,18 @@ xp_handle new_borrowed(T *object, const xp_type_info *type, std::shared_ptr<cons
 	return detail::make(slot.release(), type);
 }
 
-template <bool Shared, class T>
-xp_accessor handle_accessor(const std::vector<T> &values, const xp_type_info *type, ResultStorage &storage,
+// What a collection of handles keeps of each element.
+template <bool Shared, class V> struct Stored {
+	using type = V;
+};
+template <class V> struct Stored<true, V> {
+	using type = decltype(to_shared(std::declval<V>()));
+};
+
+template <bool Shared, class Sequence>
+xp_accessor handle_accessor(const Sequence &values, const xp_type_info *type, ResultStorage &storage,
 			    std::shared_ptr<const BorrowSource> parent = {}, bool writable = true) {
+	using T = typename Stored<Shared, typename Sequence::value_type>::type;
 	struct Buffer {
 		std::vector<T> values;
 		const xp_type_info *type;
@@ -776,7 +984,14 @@ xp_accessor handle_accessor(const std::vector<T> &values, const xp_type_info *ty
 	};
 
 	auto *buffer = storage.allocate<Buffer>(1);
-	*buffer = {values, type, std::move(parent), writable};
+	*buffer = {{}, type, std::move(parent), writable};
+	for (const auto &value : values) {
+		if constexpr (Shared) {
+			buffer->values.push_back(to_shared(value));
+		} else {
+			buffer->values.push_back(value);
+		}
+	}
 	return {
 	    buffer,
 	    [](void *ctx, size_t *out, xp_error **err) -> xp_status {
@@ -816,8 +1031,6 @@ xp_accessor handle_accessor(const std::vector<T> &values, const xp_type_info *ty
 			    }
 		    });
 	    },
-	    nullptr,
-	    nullptr,
 	    {nullptr, nullptr},
 	};
 }
@@ -877,8 +1090,6 @@ xp_accessor borrowed_accessor(Vector &values, const xp_type_info *type, ResultSt
 				new_borrowed(buffer.pointers[i], buffer.type, buffer.parent, buffer.writable);
 		    });
 	    },
-	    nullptr,
-	    nullptr,
 	    {nullptr, nullptr},
 	};
 }
@@ -1072,7 +1283,7 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true, bool
 		out.ptr = slot.shared.get();
 		break;
 	case Slot<T>::Kind::Weak:
-		if (auto locked = slot.weak.lock()) {
+		if (auto locked = slot.weak ? slot.weak() : nullptr) {
 			out.ptr = locked.get();
 			out.hold = std::move(locked);
 		}
@@ -1085,7 +1296,7 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true, bool
 	case Slot<T>::Kind::Borrowed:
 		for (std::shared_ptr<const BorrowSource> source = slot.source; source != nullptr;
 		     source = source->parent) {
-			if (!source->valid || (source->weak && !(out.hold = source->weak_object.lock()))) {
+			if (!source->valid || (source->weak && !(out.hold = source->weak_object()))) {
 				throw Failure{XP_ERR_NULL_DEREF,
 					      std::string("the parent of the ") + expected->name + " handle is gone"};
 			}
@@ -1120,7 +1331,10 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true, bool
 		if (!slot.source) {
 			slot.source = std::make_shared<BorrowSource>();
 			slot.source->weak = slot.kind == Slot<T>::Kind::Weak;
-			slot.source->weak_object = slot.weak;
+			if (slot.source->weak) {
+				slot.source->weak_object = slot.weak;
+			}
+
 			switch (slot.kind) {
 			case Slot<T>::Kind::Owned:
 				slot.source->pin_root = [&slot] { return PinToken(slot.pin_state(), nullptr); };
@@ -1128,11 +1342,14 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true, bool
 				slot.source->pinned = &slot.pinned;
 				break;
 			case Slot<T>::Kind::Shared:
-			case Slot<T>::Kind::Weak:
-				slot.source->pin_root = [shared = std::weak_ptr<T>(slot.kind == Slot<T>::Kind::Shared
-										       ? slot.shared
-										       : slot.weak.lock())] {
-					auto object = shared.lock();
+			case Slot<T>::Kind::Weak: {
+				std::function<std::shared_ptr<T>()> lock = slot.weak;
+				if (slot.kind == Slot<T>::Kind::Shared) {
+					lock = [shared = std::weak_ptr<T>(slot.shared)] { return shared.lock(); };
+				}
+
+				slot.source->pin_root = [lock = std::move(lock)] {
+					auto object = lock();
 					if (!object) {
 						throw Failure{XP_ERR_NULL_DEREF, "the object a borrowed handle "
 										 "came from has expired"};
@@ -1142,6 +1359,7 @@ Pin<T> pin(xp_handle h, const xp_type_info *expected, bool writable = true, bool
 				};
 
 				break;
+			}
 			case Slot<T>::Kind::Borrowed:
 				break;
 			}
@@ -1322,7 +1540,7 @@ template <class T> std::shared_ptr<T> take_shared(xp_handle h, const xp_type_inf
 	case Slot<T>::Kind::Shared:
 		return slot.shared;
 	case Slot<T>::Kind::Weak: {
-		std::shared_ptr<T> locked = slot.weak.lock();
+		std::shared_ptr<T> locked = slot.weak();
 		if (!locked) {
 			throw Failure{XP_ERR_NULL_DEREF, std::string("the ") + expected->name + " object has expired"};
 		}
@@ -1367,13 +1585,30 @@ xp_callback_handle own_callback_result(Holder object, const xp_type_info *type, 
 	};
 }
 
-template <class T> std::weak_ptr<T> take_weak(xp_handle h, const xp_type_info *expected) {
-	Slot<T> &slot = detail::live_slot<T>(h, expected);
-	if (slot.kind == Slot<T>::Kind::Weak) {
-		return slot.weak;
+template <class Pointer, class T, class = void> struct has_adopt : std::false_type {};
+template <class Pointer, class T>
+struct has_adopt<Pointer, T, std::void_t<decltype(adapt<Pointer>::adopt(std::declval<T *>()))>> : std::true_type {};
+
+// What a shared-pointer parameter takes from a handle.
+template <class Pointer, class T> Pointer take_pointer(xp_handle h, const xp_type_info *expected) {
+	if constexpr (has_adopt<Pointer, T>::value) {
+		if (h.ptr != nullptr) {
+			Slot<T> &slot = detail::live_slot<T>(h, expected);
+			if (slot.kind == Slot<T>::Kind::Owned) {
+				slot.shared = to_shared(Pointer(adapt<Pointer>::adopt(slot.owned.release())));
+				slot.kind = Slot<T>::Kind::Shared;
+			}
+		}
 	}
 
-	return std::weak_ptr<T>(take_shared<T>(h, expected));
+	return from_shared<Pointer>(take_shared<T>(h, expected));
+}
+
+template <class Weak, class T> Weak take_weak(xp_handle h, const xp_type_info *expected) {
+	using Strong = decltype(adapt<Weak>::lock(std::declval<const Weak &>()));
+	Slot<T> &slot = detail::live_slot<T>(h, expected);
+	std::shared_ptr<T> object = slot.kind == Slot<T>::Kind::Weak ? slot.weak() : take_shared<T>(h, expected);
+	return object ? Weak(adapt<Weak>::watch(from_shared<Strong>(std::move(object)))) : Weak{};
 }
 
 } // namespace xport

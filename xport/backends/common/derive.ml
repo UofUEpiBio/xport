@@ -519,11 +519,10 @@ let collection_input target ty elem extent ~accessor =
                  | _ -> cell_stmts target ~store d cell
                in
                let pass load =
-                 loop
-                   ([ C.decl ~init:load n.element_type "v"
-                    ; C.If (n.is_na, [ T.reject "must not contain NA" ], [])
-                    ]
-                    @ statements)
+                 [ C.decl ~init:load n.element_type "v"
+                 ; C.If (n.is_na, [ T.reject "must not contain NA" ], [])
+                 ]
+                 @ statements
                in
                let range_check =
                  match cell with
@@ -546,11 +545,10 @@ let collection_input target ty elem extent ~accessor =
                      (match cell_cost cell with
                       | 0 -> []
                       | cost -> [ C.If ("count != 0", T.note_cost cost, []) ])
-                     @ [ n.bulk ]
                      @ (match cell with
                         | M.Check_int _ -> [ raw "int low = INT_MAX, high = INT_MIN;" ]
                         | _ -> [])
-                     @ [ C.If ("input != NULL", [ pass "input[i]" ], [ pass (n.element_at "i") ]) ]
+                     @ n.each pass
                      @ range_check
                      @ [ raw "break;" ]
                  })

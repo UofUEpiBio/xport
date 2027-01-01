@@ -19,5 +19,5 @@
 		"Function",
 		"View"
 	],
-	"operation": ["Size", "Get", "Set", "Iterate"]
+	"operation": ["Size", "Get", "Set"]
 }

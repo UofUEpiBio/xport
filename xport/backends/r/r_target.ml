@@ -12,14 +12,29 @@ open R_profile
 open R_types
 open Gad
 
+let each_element ~element_type ~vector body =
+  [ C.Macro
+      { name = "ITERATE_BY_REGION_PARTIAL"
+      ; args = [ "x"; "input"; "start"; "length"; element_type; vector; "0"; "count" ]
+      ; body =
+          [ C.For
+              { init = C.Decl { ty = "R_xlen_t"; name = "i"; init = Some "start" }
+              ; cond = "i < start + length"
+              ; step = "++i"
+              ; body = body "input[i - start]"
+              }
+          ]
+      }
+  ]
+;;
+
 let natives : Hooks.native list =
   [ { native = M.Float64
     ; tag = "REALSXP"
     ; load = C.Raw "double v = REAL(x)[0];"
     ; is_na = "isnan(v) && R_IsNA(v)"
     ; element_type = "double"
-    ; bulk = C.Raw "const double *input = REAL_OR_NULL(x);"
-    ; element_at = (fun i -> "REAL_ELT(x, " ^ i ^ ")")
+    ; each = each_element ~element_type:"double" ~vector:"REAL"
     ; store = (fun v -> "(double)" ^ v)
     ; box = (fun v -> "Rf_ScalarReal(" ^ v ^ ")")
     }
@@ -28,8 +43,7 @@ let natives : Hooks.native list =
     ; load = C.Raw "int v = INTEGER(x)[0];"
     ; is_na = "v == NA_INTEGER"
     ; element_type = "int"
-    ; bulk = C.Raw "const int *input = INTEGER_OR_NULL(x);"
-    ; element_at = (fun i -> "INTEGER_ELT(x, " ^ i ^ ")")
+    ; each = each_element ~element_type:"int" ~vector:"INTEGER"
     ; store = (fun v -> "(int)" ^ v)
     ; box = (fun v -> "Rf_ScalarInteger(" ^ v ^ ")")
     }
@@ -38,8 +52,7 @@ let natives : Hooks.native list =
     ; load = C.Raw "int v = LOGICAL(x)[0];"
     ; is_na = "v == NA_LOGICAL"
     ; element_type = "int"
-    ; bulk = C.Raw "const int *input = LOGICAL_OR_NULL(x);"
-    ; element_at = (fun i -> "LOGICAL_ELT(x, " ^ i ^ ")")
+    ; each = each_element ~element_type:"int" ~vector:"LOGICAL"
     ; store = (fun v -> v ^ " != 0")
     ; box = (fun v -> "Rf_ScalarLogical(" ^ v ^ ")")
     }
@@ -54,10 +67,7 @@ let view_f64 =
       {|if (metadata != NULL && metadata->borrow && TYPEOF(x) == REALSXP && !ALTREP(x)) {
 	const double *input = REAL_OR_NULL(x);
 	if (input != NULL) {
-		for (R_xlen_t i = 0; i < count; ++i) {
-			double v = input[i];
-			if (isnan(v) && R_IsNA(v)) return xp_r_reject(verdict, arg, "must not contain NA");
-		}
+		if (xp_r_any_na_real(input, count)) return xp_r_reject(verdict, arg, "must not contain NA");
 		*out = xp_r_collection_array(input, (size_t)count, XP_F64, metadata);
 		return 1;
 	}
@@ -72,12 +82,34 @@ let keep_alive f =
   | Nothing -> "R_NilValue"
 ;;
 
+(* The element types R can read where the export shim left them. *)
+let readable_in_place element = Kinds.kind element = Scalar F64 || Kinds.kind element = Scalar I32
+
+(* A container the export shim has copied or moved into a buffer of its own, or storage declared as a
+   read-only view. *)
+let own_buffer (use : type_use) =
+  match Type.kind use.ty, use.access.own, use.layout with
+  | Array _, Owned, (None | Some View) -> true
+  | _ -> Policy.transfer ~stable_storage:true use = View { write_through = false }
+;;
+
+(* The only value a call returns, read where the export shim left it. *)
 let snapshots f =
   let ret = Function.ret f in
-  match Plan.has_outputs f, Kinds.kind ret.ty, Policy.transfer ~stable_storage:true ret with
-  | false, Array (element, _), View { write_through = false } -> Kinds.kind element = Scalar F64
+  match Plan.has_outputs f, Kinds.kind ret.ty with
+  | false, Array (element, _) -> own_buffer ret && readable_in_place element
   | _ -> false
 ;;
+
+(* One of several values, sharing the release of the call. An output array is always the shim's copy. *)
+let shares (part : Plan.part) =
+  match Type.kind part.use.ty with
+  | Array (element, _) -> readable_in_place element && ((not part.is_result) || own_buffer part.use)
+  | _ -> false
+;;
+
+let shared_parts f = if Plan.has_outputs f then List.filter shares (Plan.parts f) else []
+let uses_snapshots f = snapshots f || shared_parts f <> []
 
 let convert (part : Plan.part) ~fn ~handle ~parent ~value =
   if Plan.has_holder part.use.ty
@@ -101,21 +133,28 @@ let build_result f ~fn ~handle ~parent ~var ~protected =
   | [ one ] when one.is_result && not (Plan.has_outputs f) ->
     [ C.Return (Some (convert one ~fn ~handle ~parent ~value:(var one.var))) ]
   | ps ->
+    let shared = shared_parts f in
+    let value_of (part : Plan.part) =
+      if List.mem part shared
+      then Printf.sprintf "xp_r_share_snapshot(owner, %s, %s)" (var part.var) fn
+      else convert part ~fn ~handle ~parent ~value:(var part.var)
+    in
+    let owner =
+      if shared = [] then [] else [ decl_sexp "owner" "PROTECT(xp_r_take_release(c->release))" ]
+    in
     [ C.Raw
         (Printf.sprintf
            "static const char *const names[] = {%s};"
            (String.concat ", " (List.map (fun (x : Plan.part) -> c_string x.label) ps)))
     ; decl_sexp "list" (Printf.sprintf "PROTECT(xp_r_alloc_list(%d, names))" (List.length ps))
     ]
+    @ owner
     @ List.mapi
-        (fun i part ->
-           eval
-             (Printf.sprintf
-                "SET_VECTOR_ELT(list, %d, %s)"
-                i
-                (convert part ~fn ~handle ~parent ~value:(var part.var))))
+        (fun i part -> eval (Printf.sprintf "SET_VECTOR_ELT(list, %d, %s)" i (value_of part)))
         ps
-    @ [ eval (Printf.sprintf "UNPROTECT(%d)" (1 + protected)); C.Return (Some "list") ]
+    @ [ eval (Printf.sprintf "UNPROTECT(%d)" (1 + List.length owner + protected))
+      ; C.Return (Some "list")
+      ]
 ;;
 
 let unprotect n = eval (Printf.sprintf "UNPROTECT(%d)" n)
@@ -137,7 +176,7 @@ let shim_bind (plan : Plan.result_plan) f =
 ;;
 
 let shim_snapshot_result (plan : Plan.result_plan) =
-  [ decl_sexp "result" "xp_r_new_snapshot(xp_r_snapshot_class, snapshot, out, release, fn)"
+  [ decl_sexp "result" "xp_r_new_snapshot(snapshot, out, release, fn)"
   ; unprotect (plan.callbacks + 1)
   ; C.Return (Some "result")
   ]
@@ -173,6 +212,7 @@ let shim_deferred_result (plan : Plan.result_plan) f =
            then [ "\tSEXP handle;" ]
            else [ Printf.sprintf "\t%s %s;" (Type.c_name part.use.ty) part.var ])
         ps
+    @ if shared_parts f = [] then [] else [ "\txp_release *release;" ]
   in
   let thunk =
     [ C.Text (Printf.sprintf "%s {\n%s\n};\n" ctx_type (String.concat "\n" fields))
@@ -196,10 +236,11 @@ let shim_deferred_result (plan : Plan.result_plan) f =
         }
     ]
   in
-  let convert = Printf.sprintf "xp_r_convert_then_release(xp_r_convert_%s, &ctx, release)" name in
+  let convert = Printf.sprintf "xp_r_convert_then_release(xp_r_convert_%s, &ctx, &release)" name in
   let closing =
     [ C.decl ctx_type "ctx"; C.Assign ("ctx.fn", c_string (Naming.function_label f)) ]
     @ (if Plan.borrows_collection ret then [ C.Assign ("ctx.parent", keep_alive f) ] else [])
+    @ (if shared_parts f = [] then [] else [ C.Assign ("ctx.release", "&release") ])
     @ List.concat_map
         (fun (part : Plan.part) ->
            if Plan.has_holder part.use.ty
@@ -761,7 +802,7 @@ let target ~s3_class : (module Hooks.S) =
       let accessor_result ~name =
         [%string
           "(xp_accessor){xp_r_collection_buffer(data, (size_t)count), xp_r_size_%{name}, \
-           xp_r_get_%{name}, NULL, NULL, {NULL, NULL}}"]
+           xp_r_get_%{name}, {NULL, NULL}}"]
       ;;
 
       let accessor_functions ~name ~element =

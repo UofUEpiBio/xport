@@ -1,5 +1,5 @@
 .xp_ptr <- function(x) {
-  if (inherits(x, "R6")) x$.ptr else x
+  if (inherits(x, "R6")) .subset2(x, ".ptr") else x
 }
 
 .xp_wrap <- function(generator, handle) {

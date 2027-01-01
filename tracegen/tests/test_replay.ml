@@ -13,7 +13,8 @@ let gad =
     }
   in
   let bumper = fn "bumper" [] ~ret:(Callback (Unit, [ Inout (Scalar I32) ])) in
-  match api ~library:"toy" ~classes:[ counter ] [ run; bumper ] with
+  let fill = fn "fill" [ param "f" (Callback (Unit, [ Inout (Scalar I32) ])) ] ~ret:Unit in
+  match api ~library:"toy" ~classes:[ counter ] [ run; bumper; fill ] with
   | Ok g -> g
   | Error e -> failwith (String.concat "; " e)
 ;;
@@ -169,4 +170,51 @@ let%test "a trace of another GAD is refused" =
   with
   | _ -> false
   | exception Tracegen.Trace_tree.Invalid _ -> true
+;;
+
+let%expect_test "a refused write is replayed as a write" =
+  script
+    [ call 1 "fill"
+    ; Function { callee = 1 }
+    ; Callback { seq = 2; thread = 0; callee = 1 }
+    ; View { source = 2 }
+    ; Int 1L
+    ; Accessor { seq = 3; thread = 0; source = 2; operation = Set }
+    ; Int 6L
+    ; Failure { seq = 3; kind = 1; type_name = ""; message = "refused"; subject = "" }
+    ; Failure { seq = 2; kind = 1; type_name = ""; message = "refused"; subject = "" }
+    ; Failure { seq = 1; kind = 1; type_name = ""; message = "refused"; subject = "" }
+    ];
+  [%expect
+    {|
+    cb1 <- xp_stub(
+      "cb1",
+      function(a1) {
+        xp_same(a1, 1L, "cb1, call 1, argument a1")
+        list(arg1 = 6L)
+      }
+    )
+    xp_fails(fill(cb1), "exception", "", "refused", "call 1, s_fill")
+    xp_finish()
+    |}]
+;;
+
+let%expect_test "numbers R would misread in decimal are written in hex" =
+  List.iter
+    (fun f ->
+       let trace = [ call 1 "run"; Function { callee = 1 }; Float f; Done { seq = 1 }; Float f ] in
+       script trace)
+    [ 0.1; 1. /. 3.; 1e-20 ];
+  [%expect
+    {|
+    cb1 <- xp_stub("cb1")
+    xp_same(run(cb1, 0.1), 0.1, "call 1, s_run")
+    xp_finish()
+    cb1 <- xp_stub("cb1")
+    xp_same(run(cb1, 0x1.5555555555555p-2), 0x1.5555555555555p-2, "call 1, s_run")
+    xp_finish()
+    cb1 <- xp_stub("cb1")
+    xp_same(run(cb1, 0x1.79ca10c924223p-67), 0x1.79ca10c924223p-67, "call 1, s_run")
+    xp_finish()
+    |}]
 ;;

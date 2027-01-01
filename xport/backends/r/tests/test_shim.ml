@@ -99,8 +99,8 @@ let routines_named text prefix =
 let%test_unit "overload scorers are the converters" =
   let g = Fixture.graph [ fn "f" [ param "x" (Scalar I32) ]; fn "f" [ param "x" Str ] ] in
   let binding = Fixture.file g "R/toy.R" in
-  assert (Fixture.contains binding ".Call(\"xp_r_score_i32\", x, PACKAGE = \"toy\")");
-  assert (Fixture.contains binding ".Call(\"xp_r_score_str\", x, PACKAGE = \"toy\")");
+  assert (Fixture.contains binding ".Call(xp_r_score_i32, x)");
+  assert (Fixture.contains binding ".Call(xp_r_score_str, x)");
   let shim = Fixture.shim g in
   assert (Fixture.contains shim "xp_r_try_arg_i32(x, &v, &verdict, \"argument\") ? verdict.cost");
   assert (not (Fixture.contains shim "R_tryCatchError"))

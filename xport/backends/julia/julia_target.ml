@@ -12,14 +12,27 @@ open Julia_profile
 open Julia_types
 open Gad
 
+let each_element ~bulk ~element_at body =
+  let pass load =
+    C.For
+      { init = C.Decl { ty = "int64_t"; name = "i"; init = Some "0" }
+      ; cond = "i < count"
+      ; step = "++i"
+      ; body = body load
+      }
+  in
+  [ C.Raw bulk; C.If ("input != NULL", [ pass "input[i]" ], [ pass (element_at "i") ]) ]
+;;
+
 let natives : Hooks.native list =
   [ { native = M.Float64
     ; tag = "XP_JL_REAL"
     ; load = C.Raw "double v = xp_jl_real(x);"
     ; is_na = "0"
     ; element_type = "double"
-    ; bulk = C.Raw "const double *input = xp_jl_float64_data(x);"
-    ; element_at = (fun i -> "xp_jl_real_at(x, " ^ i ^ ")")
+    ; each =
+        each_element ~bulk:"const double *input = xp_jl_float64_data(x);" ~element_at:(fun i ->
+          "xp_jl_real_at(x, " ^ i ^ ")")
     ; store = (fun v -> v)
     ; box = (fun v -> "xp_jl_box_real(" ^ v ^ ")")
     }
@@ -28,8 +41,9 @@ let natives : Hooks.native list =
     ; load = C.Raw "int v = xp_jl_integer(x);"
     ; is_na = "0"
     ; element_type = "int"
-    ; bulk = C.Raw "const int *input = xp_jl_int32_data(x);"
-    ; element_at = (fun i -> "xp_jl_integer_at(x, " ^ i ^ ")")
+    ; each =
+        each_element ~bulk:"const int *input = xp_jl_int32_data(x);" ~element_at:(fun i ->
+          "xp_jl_integer_at(x, " ^ i ^ ")")
     ; store = (fun v -> v)
     ; box = (fun v -> "xp_jl_box_integer(" ^ v ^ ")")
     }
@@ -38,8 +52,9 @@ let natives : Hooks.native list =
     ; load = C.Raw "int v = xp_jl_logical(x);"
     ; is_na = "0"
     ; element_type = "int"
-    ; bulk = C.Raw "const int *input = NULL;"
-    ; element_at = (fun i -> "xp_jl_logical_at(x, " ^ i ^ ")")
+    ; each =
+        each_element ~bulk:"const int *input = NULL;" ~element_at:(fun i ->
+          "xp_jl_logical_at(x, " ^ i ^ ")")
     ; store = (fun v -> "(" ^ v ^ " != 0)")
     ; box = (fun v -> "jl_box_bool(" ^ v ^ ")")
     }
@@ -669,7 +684,7 @@ let target ~struct_name : (module Hooks.S) =
       let accessor_result ~name =
         [%string
           "(xp_accessor){xp_jl_collection_buffer(data, (size_t)count), xp_jl_size_%{name}, \
-           xp_jl_get_%{name}, NULL, NULL, {NULL, NULL}}"]
+           xp_jl_get_%{name}, {NULL, NULL}}"]
       ;;
 
       let accessor_functions ~name ~element =

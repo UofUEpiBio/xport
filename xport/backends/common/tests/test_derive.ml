@@ -12,8 +12,7 @@ let toy_native : Hooks.native =
   ; load = C.Raw "double v = load(x);"
   ; is_na = "na(v)"
   ; element_type = "double"
-  ; bulk = C.Raw "const double *input = bulk(x);"
-  ; element_at = (fun i -> "at(x, " ^ i ^ ")")
+  ; each = (fun body -> body "at(x, i)")
   ; store = (fun v -> v)
   ; box = (fun v -> "box(" ^ v ^ ")")
   }

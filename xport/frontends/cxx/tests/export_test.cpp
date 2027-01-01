@@ -68,10 +68,20 @@ TEST_CASE("generated export shims compile as C99, C++17 and C++23") {
 		const char *input, *name;
 	};
 
-	for (const Library &library : {Library{"toy.h", "toy"}, Library{"features.h", "features"},
-				       Library{"infer.h", "infer"}, Library{"pointers.h", "p"}}) {
+	for (const Library &library :
+	     {Library{"toy.h", "toy"}, Library{"features.h", "features"}, Library{"infer.h", "infer"},
+	      Library{"pointers.h", "p"}, Library{"adapted.hpp", "adapted"}}) {
 		INFO(library.input);
 		const Scratch scratch;
+		// Every declaration there exercises an adapter, so one that is skipped is a hole in this test.
+		if (std::string_view(library.name) == "adapted") {
+			const auto parsed = parse(options_for(header(library.input), library.name, {}));
+			REQUIRE(parsed);
+			for (const auto &skipped : parsed->model.skipped) {
+				CHECK_FOR(skipped.qualified_name + ": " + skipped.reason, skipped.quiet);
+			}
+		}
+
 		const std::string source = emit(scratch, library.input, library.name);
 
 		const std::filesystem::path directory = std::filesystem::path(source).parent_path();

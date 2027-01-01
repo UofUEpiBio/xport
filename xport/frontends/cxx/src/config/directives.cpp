@@ -716,15 +716,25 @@ std::expected<void, std::string> apply_directives(Extraction &model, Function &f
 				return invalid("layout applies to a collection use");
 			}
 
-			if (value == "view" &&
-			    (param != nullptr || type.kind != Kind::Array ||
-			     model.types[static_cast<size_t>(type.args[0])].kind != Kind::Scalar ||
-			     model.types[static_cast<size_t>(type.args[0])].dtype != Dtype::F64 ||
-			     std::ranges::any_of(f.params, [](const Parameter &p) { return p.dir != Dir::In; }))) {
-				return invalid("a view requires a single double-array result");
+			if (value == "view") {
+				const bool numbers =
+				    type.kind == Kind::Array && (type.contiguous || type.shape == "view") &&
+				    model.types[static_cast<size_t>(type.args[0])].kind == Kind::Scalar &&
+				    (model.types[static_cast<size_t>(type.args[0])].dtype == Dtype::F64 ||
+				     model.types[static_cast<size_t>(type.args[0])].dtype == Dtype::I32);
+				if (param != nullptr || !numbers ||
+				    std::ranges::any_of(f.params,
+							[](const Parameter &p) { return p.dir != Dir::In; })) {
+					return invalid("a view requires a single array result of double or int");
+				}
 			}
 
 			use.layout = value == "copy" ? Layout::Copy : Layout::View;
+			// The receiver has to outlive what it lends.
+			if (value == "view" && lends_memory(model, f)) {
+				use.access = {Own::Borrowed, ParentKind::Self, 0, false, false};
+			}
+
 			break;
 		default:
 			break;

@@ -55,18 +55,14 @@ let registration ~library ~routines ~has_snapshots =
            ]
            @
            if has_snapshots
-           then
-             [ C.Assign
-                 ( "xp_r_snapshot_class"
-                 , Printf.sprintf "xp_r_register_snapshot(%s, dll)" (c_string library) )
-             ]
+           then [ C.Eval (Printf.sprintf "xp_r_register_snapshots(%s, dll)" (c_string library)) ]
            else [])
       }
   ]
 ;;
 
 let generate ~library ~export_header ~types ~functions ~classes ~structs =
-  let has_snapshots = List.exists R_target.snapshots functions in
+  let has_snapshots = List.exists R_target.uses_snapshots functions in
   let has_callbacks =
     List.exists
       (fun ty ->
@@ -117,7 +113,6 @@ let generate ~library ~export_header ~types ~functions ~classes ~structs =
   ^ Printf.sprintf
       "#include <R_ext/Rdynload.h>\n\n#include \"xport_r.h\"\n#include %s\n\n"
       (c_string export_header)
-  ^ (if has_snapshots then "static R_altrep_class_t xp_r_snapshot_class;\n\n" else "")
   ^ String.concat
       ""
       (List.map (fun name -> Printf.sprintf "static void %s(SEXP);\n" name) finalizers)

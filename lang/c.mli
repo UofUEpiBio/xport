@@ -19,6 +19,11 @@ type stmt =
       }
   | Switch of expr * case list * stmt list
   | Block of stmt list
+  | Macro of
+      { name : string
+      ; args : expr list
+      ; body : stmt list
+      } (** A call of a macro whose last argument is a block. *)
 
 and case =
   { label : expr

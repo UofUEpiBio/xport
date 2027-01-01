@@ -1,5 +1,7 @@
 #include "lowering.hpp"
 
+#include <clang/AST/QualTypeNames.h>
+
 #include "declarations.hpp"
 
 #include <algorithm>
@@ -33,7 +35,7 @@ std::expected<void, std::string> Lowering::resolve_callable_use(TypeUse &use) {
 
 bool Lowering::callback_result_has_view(int id) const {
 	const Type &type = out_.types[static_cast<size_t>(id)];
-	return type.view || type.container == "span" ||
+	return type.view || type.shape == "view" ||
 	       std::ranges::any_of(type.args, [&](int child) { return callback_result_has_view(child); });
 }
 
@@ -161,10 +163,9 @@ std::optional<std::expected<int, std::string>> Lowering::lower_callback_class_re
 		return std::nullopt;
 	}
 
-	bool bad_deleter = false;
-	const auto smart = smart_pointer(result, bad_deleter);
-	const QualType target = smart ? smart->second : result;
-	if (bad_deleter || target.hasQualifiers() || (smart && smart->first == Form::WeakPtr)) {
+	const auto smart = smart_pointer(result);
+	const QualType target = smart ? smart->pointee : result;
+	if (target.hasQualifiers() || (smart && smart->form == Form::WeakPtr)) {
 		return std::unexpected("unsupported callback result ownership");
 	}
 
@@ -180,12 +181,15 @@ std::optional<std::expected<int, std::string>> Lowering::lower_callback_class_re
 		}
 
 		handle.callback_handle = CallbackHandleForm::Value;
-	} else if (smart->first == Form::UniquePtr) {
-		handle.callback_handle = CallbackHandleForm::Unique;
-		handle.cxx = "std::unique_ptr<" + handle.cxx + ">";
 	} else {
-		handle.callback_handle = CallbackHandleForm::Shared;
-		handle.cxx = "std::shared_ptr<" + handle.cxx + ">";
+		handle.callback_handle =
+		    smart->form == Form::UniquePtr ? CallbackHandleForm::Unique : CallbackHandleForm::Shared;
+		auto holder = holder_of(*smart, handle.cxx);
+		if (!holder) {
+			return std::unexpected(holder.error());
+		}
+
+		handle.cxx = *holder;
 	}
 
 	handle.display = result.getAsString(policy());
@@ -193,31 +197,34 @@ std::optional<std::expected<int, std::string>> Lowering::lower_callback_class_re
 	return intern(std::move(handle));
 }
 
-int Lowering::shared_handle_value(int pointee) {
+int Lowering::shared_handle_value(int pointee, const std::string &holder) {
 	Type handle = out_.types[static_cast<size_t>(pointee)];
 	handle.value_handle = true;
 	handle.contract_key = "value-handle";
-	const std::string native = "std::shared_ptr<" + handle.cxx + ">";
 	const int child = intern(std::move(handle));
 	Type value;
 	value.kind = Kind::Optional;
 	value.container = "shared_handle";
 	value.contract_key = "shared-value";
-	value.cxx = native;
-	value.display = native;
+	value.cxx = holder;
+	value.display = holder;
 	value.args = {child};
 	return intern(std::move(value));
 }
 
 std::expected<int, std::string> Lowering::lower_callback_inout(QualType param) {
 	const QualType target = param->getPointeeType().getUnqualifiedType();
-	bool bad_deleter = false;
-	const auto smart = smart_pointer(target, bad_deleter);
+	const auto smart = smart_pointer(target);
 	std::expected<int, std::string> id = [&]() -> std::expected<int, std::string> {
-		if (smart && smart->first == Form::SharedPtr && !smart->second.hasQualifiers()) {
-			auto child = lower_value_inner(smart->second);
+		if (smart && smart->form == Form::SharedPtr && !smart->pointee.hasQualifiers()) {
+			auto child = lower_value_inner(smart->pointee);
 			if (child && out_.types[static_cast<size_t>(*child)].kind == Kind::Class) {
-				return shared_handle_value(*child);
+				auto holder = holder_of(*smart, out_.types[static_cast<size_t>(*child)].cxx);
+				if (!holder) {
+					return std::unexpected(holder.error());
+				}
+
+				return shared_handle_value(*child, *holder);
 			}
 		}
 
@@ -245,10 +252,20 @@ std::expected<int, std::string> Lowering::lower_callback_inout(QualType param) {
 	return intern(std::move(ref));
 }
 
-std::expected<int, std::string> Lowering::lower_callback(const FunctionProtoType *signature,
-							 const std::string &display) {
+std::expected<int, std::string> Lowering::lower_callback(const FunctionProtoType *signature, const std::string &display,
+							 QualType declared) {
 	if (signature == nullptr || signature->isVariadic()) {
 		return std::unexpected("unsupported callback signature");
+	}
+
+	// An override's signature is its method's, whose qualifiers are not the callback's.
+	const bool callable = !declared.isNull();
+	if (callable && signature->isNothrow()) {
+		return std::unexpected("a noexcept callable cannot report a callback's error, which is thrown");
+	}
+
+	if (callable && signature->getRefQualifier() != clang::RQ_None) {
+		return std::unexpected("a ref-qualified callable is not supported: a callback may be called again");
 	}
 
 	Type callback;
@@ -334,8 +351,19 @@ std::expected<int, std::string> Lowering::lower_callback(const FunctionProtoType
 		callback.callback_params.push_back(reference ? native + " const &" : native);
 	}
 
-	callback.cxx = "std::function<" + out_.types[static_cast<size_t>(*return_type)].cxx + "(" +
-		       join(callback.callback_params, ", ") + ")>";
+	const std::string composed = out_.types[static_cast<size_t>(*return_type)].cxx + "(" +
+				     join(callback.callback_params, ", ") + ")" +
+				     (callable && signature->isConst() ? " const" : "");
+	const auto *record = declared.isNull() ? nullptr : declared->getAsCXXRecordDecl();
+	const auto *spec = dyn_cast_or_null<ClassTemplateSpecializationDecl>(record);
+	if (declared.isNull()) {
+		callback.cxx = "std::function<" + composed + ">";
+	} else if (spec != nullptr) {
+		callback.cxx = std_name(spec->getSpecializedTemplate()) + "<" + composed + ">";
+	} else {
+		callback.cxx = TypeName::getFullyQualifiedName(declared, *context_, policy(), true);
+	}
+
 	for (int arg : callback.args) {
 		callback.contract_key += out_.types[static_cast<size_t>(arg)].contract_key + ",";
 		callback.retained_pointees |= out_.types[static_cast<size_t>(arg)].retained_pointees;

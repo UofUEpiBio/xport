@@ -56,8 +56,9 @@ let check_use_metadata ~problem ~allow_view label (use : type_use) =
   | Some Copy -> problem (label ^ " is not a collection")
   | Some View ->
     (match kind with
-     | Array (element, _) when allow_view && Type.kind element = Scalar F64 -> ()
-     | _ -> problem "a view requires a single double-array result")
+     | Array (element, _)
+       when allow_view && (Type.kind element = Scalar F64 || Type.kind element = Scalar I32) -> ()
+     | _ -> problem "a view requires a single array result of double or int")
 ;;
 
 let is_integer_scalar t =

@@ -19,6 +19,11 @@ type stmt =
       }
   | Switch of expr * case list * stmt list
   | Block of stmt list
+  | Macro of
+      { name : string
+      ; args : expr list
+      ; body : stmt list
+      }
 
 and case =
   { label : expr
@@ -119,6 +124,10 @@ let rec print_stmt b depth stmt =
       List.iter (print_stmt b (depth + 2)) default;
       line "}");
     line "}"
+  | Macro { name; args; body = stmts } ->
+    line (Printf.sprintf "%s(%s, {" name (String.concat ", " args));
+    body stmts;
+    line "});"
   | Block stmts ->
     line "{";
     body stmts;

@@ -277,6 +277,9 @@ std::expected<Extraction, std::string> extract(const Options &options) {
 
 	tool.appendArgumentsAdjuster(
 	    tooling::getInsertArgumentAdjuster({"-isystem", provider_include}, tooling::ArgumentInsertPosition::END));
+	// The adapters xport ships, such as std::vector's, apply whether or not the header includes them.
+	tool.appendArgumentsAdjuster(tooling::getInsertArgumentAdjuster({"-include", provider_header_path},
+									tooling::ArgumentInsertPosition::END));
 	const std::string prefix = XPORT_LLVM_PREFIX;
 	tool.appendArgumentsAdjuster(tooling::getInsertArgumentAdjuster(
 	    {"-std=c++23", "-DXPORT_PARSING=1", "-fparse-all-comments", "-nostdinc++", "-isystem",

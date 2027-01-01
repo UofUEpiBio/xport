@@ -60,6 +60,7 @@ type collection =
   ; size : int option
   ; items : (int * value) list
   ; written : value option
+  ; refused : bool (* the library rejected what was written *)
   }
 
 type t =

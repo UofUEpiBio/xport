@@ -2,7 +2,6 @@ type operation =
   | Size
   | Get
   | Set
-  | Iterate
 
 type record =
   | Header of
@@ -76,7 +75,6 @@ let operation value =
   | Some Tag.Size -> Size
   | Some Tag.Get -> Get
   | Some Tag.Set -> Set
-  | Some Tag.Iterate -> Iterate
   | None -> raise (Invalid "unknown operation")
 ;;
 

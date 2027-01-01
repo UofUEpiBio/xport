@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <set>
 
+#include "api/containers.hpp"
 #include "paths.hpp"
 
 namespace xport {
@@ -22,6 +23,7 @@ Selection select(const Options &options, Extraction in) {
 	model.enums = std::move(in.enums);
 	model.structs = std::move(in.structs);
 	model.classes = std::move(in.classes);
+	model.adapter_files = std::move(in.adapter_files);
 	model.skipped = std::move(in.skipped);
 	model.warnings = std::move(in.warnings);
 	std::vector<Function> kept;
@@ -69,6 +71,8 @@ Selection select(const Options &options, Extraction in) {
 		}
 	}
 
+	add_container_handles(model);
+
 	// Free functions (and static methods) by name, then each class's members in
 	// declaration order.
 	std::ranges::stable_sort(model.functions, [&](const Function &a, const Function &b) {
@@ -83,6 +87,10 @@ Selection select(const Options &options, Extraction in) {
 
 	std::set<std::string> includes;
 	auto include = [&](const Location &where) {
+		if (where.file.empty()) {
+			return; // synthesized
+		}
+
 		if (auto relative = relative_to_roots(where.file, options.include_roots)) {
 			includes.insert(*relative);
 		}
@@ -102,6 +110,10 @@ Selection select(const Options &options, Extraction in) {
 
 	for (const EnumDecl &e : model.enums) {
 		include(e.where);
+	}
+
+	for (const std::string &file : model.adapter_files) {
+		include({file, 0, ""});
 	}
 
 	out.includes.assign(includes.begin(), includes.end());

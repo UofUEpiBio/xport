@@ -212,9 +212,6 @@ typedef struct xp_accessor {
 	void *ctx;
 	xp_status (*size)(void *ctx, size_t *out, xp_error **err);
 	xp_status (*get)(void *ctx, size_t index, void *out, xp_error **err);
-	xp_status (*set)(void *ctx, size_t index, const void *value, xp_error **err);		      /* optional */
-	xp_status (*iterate)(void *ctx, xp_status (*visit)(void *user, const void *elem), void *user, /* optional */
-			     xp_error **err);
 	xp_release release;
 } xp_accessor;
 

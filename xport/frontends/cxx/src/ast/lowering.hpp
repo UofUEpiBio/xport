@@ -38,6 +38,8 @@ class Lowering {
 	Sema *sema_ = nullptr;
 	std::unordered_map<std::string, int> type_ids_;
 	std::unordered_map<std::string, std::string> failed_;
+	ClassTemplateDecl *adapt_template_ = nullptr;
+	std::set<const clang::Type *> adapting_;
 	std::set<std::string> seen_functions_;
 	std::vector<std::pair<const CXXRecordDecl *, int>> pending_;
 	std::vector<int> class_types_;
@@ -101,6 +103,10 @@ class Lowering {
 	const PrintingPolicy &policy() const { return context_->getPrintingPolicy(); }
 
 	int intern(Type type);
+	bool is_adapted(const CXXRecordDecl *rd);
+
+	// The xport::adapt specialization for a class, or null if it has none.
+	std::expected<const ClassTemplateSpecializationDecl *, std::string> adapter_for(QualType type);
 
 	Location locate(const Decl *decl) const;
 
@@ -139,11 +145,6 @@ private:
 
 	static std::vector<QualType> template_types(const ClassTemplateSpecializationDecl *spec);
 
-	std::expected<int, std::string> lower_composite(const std::string &name, const std::vector<QualType> &elements,
-							const std::string &display);
-
-	bool has_policy(QualType actual, const char *name, QualType element, QualType mapped = {}) const;
-
 	std::expected<int, std::string> lower_collection_element(QualType element);
 
 	std::string where_now() const;
@@ -156,10 +157,29 @@ private:
 
 	enum class HandleVector { Unsupported, SharedOnly, Snapshot, Borrowed };
 
-	std::expected<int, std::string> lower_collection(const std::string &container,
-							 const ClassTemplateSpecializationDecl *spec,
-							 const std::vector<QualType> &elements,
-							 const std::string &display, HandleVector handle_vector);
+	std::expected<int, std::string> lower_adapted(QualType type, const std::string &written,
+						      const ClassTemplateSpecializationDecl *adapter,
+						      HandleVector handle_vector);
+
+	// A type an adapter names, and how it was spelled once lowered.
+	struct Part {
+		QualType type;
+		std::string cxx;
+	};
+
+	std::expected<std::string, std::string> spelling(QualType type, const std::vector<Part> &parts) const;
+
+	std::expected<void, std::string> lower_parts(Type &made, const std::vector<QualType> &parts,
+						     const std::string &written, std::vector<Part> &spelled);
+
+	std::expected<void, std::string> lower_items(Type &made, const std::vector<QualType> &parts, bool data,
+						     const std::string &written, HandleVector handle_vector,
+						     std::vector<Part> &spelled);
+
+	void add_adapter_file(const ClassTemplateSpecializationDecl *adapter);
+
+	std::expected<int, std::string> lower_handle_element(Type &sequence, QualType item_type,
+							     HandleVector handle_vector);
 
 	bool callback_result_has_view(int id) const;
 
@@ -172,18 +192,36 @@ private:
 
 	std::optional<std::expected<int, std::string>> lower_callback_class_result(QualType result);
 
-	int shared_handle_value(int pointee);
+	int shared_handle_value(int pointee, const std::string &holder);
 
 	std::expected<int, std::string> lower_callback_inout(QualType param);
 
-	std::expected<int, std::string> lower_callback(const FunctionProtoType *signature, const std::string &display);
+	// `declared` is the library's own callable type; an override's callback has none, and is a std::function.
+	std::expected<int, std::string> lower_callback(const FunctionProtoType *signature, const std::string &display,
+						       QualType declared = {});
 
 	std::expected<int, std::string> lower_value_inner(QualType t,
 							  HandleVector handle_vector = HandleVector::Unsupported);
 
 	std::expected<int, std::string> lower_value(QualType t);
 
-	std::optional<std::pair<Form, QualType>> smart_pointer(QualType t, bool &unsupported_deleter) const;
+	// A type whose adapter has one of the ownership shapes.
+	struct SmartPointer {
+		Form form;
+		QualType pointee;
+		QualType type;
+		const ClassTemplateSpecializationDecl *adapter;
+	};
+
+	std::optional<SmartPointer> smart_pointer(QualType t);
+
+	bool has_member(const ClassTemplateSpecializationDecl *adapter, std::string_view name) const;
+
+	std::expected<void, std::string> check_members(const ClassTemplateSpecializationDecl *adapter,
+						       std::string_view shape, const std::string &written) const;
+
+	// How the library spells the pointer, given how its pointee was lowered.
+	std::expected<std::string, std::string> holder_of(const SmartPointer &pointer, const std::string &pointee);
 
 public:
 	std::expected<TypeUse, std::string> lower_use(QualType t, bool result = false);
@@ -213,6 +251,7 @@ private:
 	bool contains_pointer(int type) const;
 
 	bool contains_view(int type) const;
+	bool holds_class(int type) const;
 
 	static std::string operator_name(const FunctionDecl *fn);
 

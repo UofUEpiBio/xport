@@ -20,7 +20,7 @@ file(GLOB RESOURCE_DIRS "${LLVM_PREFIX}/lib/clang/*")
 list(GET RESOURCE_DIRS 0 XPORT_RESOURCE_DIR)
 
 add_library(xport_core STATIC
-  src/api/infer.cpp src/api/select.cpp
+  src/api/infer.cpp src/api/select.cpp src/api/containers.cpp
   src/config/options.cpp src/config/directives.cpp
   src/emission/plan.cpp src/emission/gad_emit.cpp src/emission/export_emit.cpp
   src/emission/symbol.cpp src/emission/tar.cpp

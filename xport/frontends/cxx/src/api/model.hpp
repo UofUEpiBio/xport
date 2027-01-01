@@ -1,9 +1,11 @@
 #ifndef XPORT_MODEL_HPP
 #define XPORT_MODEL_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -77,6 +79,8 @@ struct Type {
 	bool mutable_pointees = false;
 	bool retained_pointees = false;
 	bool view = false;
+	std::string shape;	 // the xport::shapes name of the adapter that converts it
+	bool contiguous = false; // its adapter has data()
 };
 
 enum class Form { Value, LRef, ConstLRef, Pointer, ConstPointer, UniquePtr, SharedPtr, WeakPtr };
@@ -123,6 +127,7 @@ struct TypeUse {
 	std::optional<InvocationContract> invocation;
 	std::string contract;
 	Lifetime lifetime = Lifetime::Call;
+	std::string holder; // the smart pointer type the library declares, for a smart-pointer form
 };
 
 struct Parameter {
@@ -180,6 +185,7 @@ struct Function {
 	FunctionKind kind = FunctionKind::Free;
 	int owner = -1;		  // the class, for Ctor, Method, Getter and Setter
 	std::string native_name;  // operator spelling when the exported name differs
+	std::string helper;	  // called on the receiver in place of a member
 	std::string pointer_type; // exact native function/member pointer type
 	bool override_constructor = false;
 	bool const_method = false;
@@ -203,6 +209,11 @@ struct Function {
 		return out + name;
 	}
 };
+
+// A `layout = view` result that refers to the receiver's own vector: the consumer reads it in place. Only scalars
+// by value may be passed, so that it can't refer into an argument's temporary copy.
+struct Extraction;
+bool lends_memory(const Extraction &model, const Function &f);
 
 struct VirtualOverride {
 	std::string name;
@@ -257,7 +268,18 @@ struct Extraction {
 	std::vector<Function> functions;
 	std::vector<Skipped> skipped;
 	std::vector<Warning> warnings;
+	std::set<std::string> adapter_files;
 };
+
+inline bool lends_memory(const Extraction &model, const Function &f) {
+	const Type &ret = model.types[static_cast<size_t>(f.ret.type)];
+	return f.kind == FunctionKind::Method && f.ret.layout == Layout::View && ret.kind == Kind::Array &&
+	       (f.ret.form == Form::LRef || f.ret.form == Form::ConstLRef) && ret.contiguous &&
+	       std::ranges::all_of(f.params, [&](const Parameter &p) {
+		       return p.use.form == Form::Value &&
+			      model.types[static_cast<size_t>(p.use.type)].kind == Kind::Scalar;
+	       });
+}
 
 } // namespace xport
 

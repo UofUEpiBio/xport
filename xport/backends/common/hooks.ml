@@ -6,8 +6,8 @@ type native =
   ; load : C.stmt
   ; is_na : C.expr
   ; element_type : string
-  ; bulk : C.stmt
-  ; element_at : C.expr -> C.expr
+  ; each : (C.expr -> C.stmt list) -> C.stmt list
+    (* Runs the body for each of the [count] elements of [x], with [i] in scope, given how to load one. *)
   ; store : C.expr -> C.expr
   ; box : C.expr -> C.expr
   }

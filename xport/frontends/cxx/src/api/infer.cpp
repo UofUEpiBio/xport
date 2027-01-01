@@ -118,7 +118,7 @@ std::expected<void, std::string> value_parameter(const Extraction &e, const Func
 	} else if (type.mutable_pointees) {
 		a = {Own::Borrowed, ParentKind::Unknown, 0, true, false};
 		kind = DirectionKind::Collection;
-	} else if (type.container == "span") {
+	} else if (type.shape == "view") {
 		a = {Own::Borrowed, ParentKind::Unknown, 0, !type.const_element, false};
 		kind = DirectionKind::Span;
 		const_elements = type.const_element;
@@ -262,7 +262,7 @@ std::expected<void, std::string> parameter(const Extraction &e, const Function &
 }
 
 Own native_ownership(const Type &type, const TypeUse &use) {
-	if (type.kind == Kind::Pointer || type.borrowed_vector || type.container == "span") {
+	if (type.kind == Kind::Pointer || type.borrowed_vector || type.shape == "view") {
 		return Own::Borrowed;
 	}
 
@@ -368,7 +368,7 @@ void describe_result(const Extraction &e, Function &f, const ResultOwnership &re
 		return;
 	}
 
-	if (type.container == "span") {
+	if (type.shape == "view") {
 		borrowed(!type.const_element, false);
 		use.why = "span result: borrowed storage, copied before returning to the "
 			  "consumer";

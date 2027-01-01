@@ -316,6 +316,38 @@ void Lowering::note_enum(const clang::EnumDecl *decl) {
 	}
 }
 
+bool Lowering::is_adapted(const CXXRecordDecl *rd) {
+	if (adapt_template_ == nullptr) {
+		return false;
+	}
+
+	if (const auto *partial = dyn_cast<ClassTemplatePartialSpecializationDecl>(rd)) {
+		rd = partial->getSpecializedTemplate()->getTemplatedDecl();
+	}
+
+	if (const auto *primary = rd->getDescribedClassTemplate()) {
+		llvm::SmallVector<ClassTemplatePartialSpecializationDecl *> partials;
+		adapt_template_->getPartialSpecializations(partials);
+		return std::ranges::any_of(partials, [&](const ClassTemplatePartialSpecializationDecl *partial) {
+			const TemplateArgument &argument = partial->getTemplateArgs()[0];
+			const auto *record = argument.getAsType().getCanonicalType()->getAsCXXRecordDecl();
+			const auto *name = argument.getAsType()->getAs<TemplateSpecializationType>();
+			const TemplateDecl *adapted =
+			    name != nullptr ? name->getTemplateName().getAsTemplateDecl() : nullptr;
+			return record == nullptr && adapted != nullptr &&
+			       adapted->getCanonicalDecl() == primary->getCanonicalDecl();
+		});
+	}
+
+	if (rd->isDependentContext()) {
+		return false;
+	}
+
+	const auto adapter = adapter_for(context_->getCanonicalTagType(rd));
+	// An adapter with errors is reported where the type is used.
+	return adapter && *adapter != nullptr;
+}
+
 void Lowering::note_class(const CXXRecordDecl *rd) {
 	if (!has_public_access(rd)) {
 		return;
@@ -327,6 +359,13 @@ void Lowering::note_class(const CXXRecordDecl *rd) {
 		    return spec->getSpecializedTemplate()->getCanonicalDecl() == primary->getCanonicalDecl();
 	    })) {
 		return;
+	}
+
+	// An adapted type is converted whole, so neither it nor what is declared inside it is bound.
+	for (const DeclContext *dc = rd; const auto *enclosing = dyn_cast<CXXRecordDecl>(dc); dc = dc->getParent()) {
+		if (is_adapted(enclosing)) {
+			return;
+		}
 	}
 
 	auto id = register_record(rd, true);

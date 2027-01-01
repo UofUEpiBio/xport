@@ -2,7 +2,6 @@ type operation =
   | Size
   | Get
   | Set
-  | Iterate
 
 type record =
   | Header of

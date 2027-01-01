@@ -4,6 +4,7 @@
 #include <map>
 #include <set>
 
+#include "api/containers.hpp"
 #include "api/infer.hpp"
 #include "api/select.hpp"
 #include "check.hpp"
@@ -479,7 +480,8 @@ TEST_CASE("export shim") {
 		      cpp.find("*out = static_cast<uint8_t>((::flag(std::move(p0))) ? 1 "
 			       ": 0);") != std::string::npos);
 	CHECK_FOR("a string result is built in a box the consumer releases",
-		  cpp.find("*out = strings.copy(::greet(std::as_const(p0)));") != std::string::npos &&
+		  cpp.find("*out = strings.copy(xport::adapt<std::string>::read(::greet(std::as_const(p0))));") !=
+			  std::string::npos &&
 		      cpp.find("*release = xport::release_of(std::move(box));") != std::string::npos);
 	const auto files = export_files(plan);
 	CHECK_FOR("the frontend emits layer 2 and layer 1 only: the runtime headers are "
@@ -1248,4 +1250,40 @@ TEST_CASE("directive") {
 	    resolve_directives("f", {*parse_directive("nullable.return=false"), *parse_directive("nullable=true")}, {});
 	CHECK_FOR("result aliases denote the same site",
 		  !result && result.error().contains("conflicting xport nullable"));
+}
+
+TEST_CASE("container handle siblings") {
+	Model m;
+	const int vector = m.add_type(Kind::Array, "std::vector<double>", Dtype::I32, {m.f64});
+	m.e.types.back().container = "vector";
+	m.function("scale", {}, {Model::use(vector, Form::LRef)}, m.unit).params[0].dir = Dir::InOut;
+	m.function("sum", {}, {Model::use(vector, Form::ConstLRef)}, m.f64);
+	const int nested = m.add_type(Kind::Array, "std::vector<std::vector<double>>", Dtype::I32, {vector});
+	m.e.types.back().container = "vector";
+	const int pointer = m.add_type(Kind::Pointer, "std::vector<std::vector<double>> *", Dtype::I32, {nested});
+	m.e.types.back().indirection.writable = true;
+	m.function("fill", {}, {Model::use(pointer)}, m.unit).params[0].dir = Dir::InOut;
+	const int entry = m.add_type(Kind::Tuple, "std::pair<double, double>", Dtype::I32, {m.f64, m.f64});
+	m.e.types.back().pair = true;
+	const int map = m.add_type(Kind::Accessor, "std::map<double, double>", Dtype::I32, {entry});
+	m.e.types.back().container = "map";
+	m.e.types.back().shape = "map";
+	m.function("tally", {}, {Model::use(map, Form::LRef)}, m.unit).params[0].dir = Dir::InOut;
+	add_container_handles(m.e);
+
+	std::vector<std::string> names;
+	for (const Function &f : m.e.functions) {
+		names.push_back(f.qualified_name());
+	}
+
+	CHECK(names == std::vector<std::string>{"scale", "sum", "fill", "tally", "vector_f64::new",
+						"vector_f64::values", "vector_f64::assign", "scale_ref",
+						"vector_vector_f64::new", "vector_vector_f64::values",
+						"vector_vector_f64::assign", "fill_ref", "map_f64_f64::new",
+						"map_f64_f64::values", "map_f64_f64::assign", "tally_ref"});
+
+	const Parameter &handle = m.e.functions[7].params[0];
+	CHECK(m.e.types[static_cast<size_t>(handle.use.type)].kind == Kind::Class);
+	CHECK(handle.use.access.writable);
+	CHECK(handle.dir == Dir::In);
 }

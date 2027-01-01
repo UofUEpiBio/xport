@@ -62,6 +62,7 @@ type collection =
   ; size : int option
   ; items : (int * value) list
   ; written : value option
+  ; refused : bool (* the library rejected what was written *)
   }
 
 type t =
@@ -137,7 +138,7 @@ let add_view r id ?writer element =
   Hashtbl.replace
     r.views
     id
-    { content = { element; size = None; items = []; written = None }; writer }
+    { content = { element; size = None; items = []; written = None; refused = false }; writer }
 ;;
 
 let element_of data dtype index =
@@ -352,7 +353,7 @@ and access r thread seq source operation =
       let written = value r ~library_side element in
       update (fun c -> { c with written = Some written });
       None
-    | (Size | Iterate), _ -> None
+    | Size, _ -> None
   in
   let results () =
     (match operation, index with
@@ -365,7 +366,11 @@ and access r thread seq source operation =
      | _ -> ());
     []
   in
-  push r thread ~seq ~results (fun events _ -> events)
+  push r thread ~seq ~results (fun events outcome ->
+    (match operation, outcome with
+     | Set, Failed _ -> update (fun c -> { c with refused = true })
+     | _ -> ());
+    events)
 
 and record r (next_record : Tracefile.record) =
   let on thread open_ =

@@ -77,8 +77,10 @@ let float_literal f =
   then Printf.sprintf "%.0f" f
   else if Float.is_finite f
   then (
+    (* R reads a decimal exactly only if its digits and power of ten fit a double; hex always. *)
     let short = Printf.sprintf "%.15g" f in
-    if float_of_string short = f then short else Printf.sprintf "%.17g" f)
+    let exact = Float.abs f >= 1e-7 && Float.abs f <= 1e22 && float_of_string short = f in
+    if exact then short else Printf.sprintf "%h" f)
   else if f > 0.
   then "Inf"
   else "-Inf"
@@ -158,12 +160,8 @@ let rec expr c value =
   | Absent ty -> na ty
   | Struct fields -> R.Call (id "list", List.map (fun (n, v) -> R.named n (expr c v)) fields)
   | Tuple items -> call "list" (List.map (expr c) items)
-  | Variant (index, value) ->
-    R.Call
-      ( id "list"
-      , [ R.named "index" (R.Lit (Printf.sprintf "%dL" (index + 1)))
-        ; R.named "value" (expr c value)
-        ] )
+  (* R holds a variant as the value of whichever alternative it is. *)
+  | Variant (_, value) -> expr c value
   | List (element, items) -> collection c element items
   | Tensor (dtype, shape, items) ->
     let items = List.map (expr c) items in
@@ -249,11 +247,7 @@ let rec check c actual value ~where =
     | Inout (_, value) -> check c actual value ~where
     | Struct fields -> parts (List.map (fun (n, v) -> R.Dollar (actual, n), v) fields)
     | Tuple items | List (_, items) -> parts (List.mapi (fun i v -> at i, v) items)
-    | Variant (index, value) ->
-      call
-        "xp_same"
-        [ R.Dollar (actual, "index"); R.Lit (Printf.sprintf "%dL" (index + 1)); R.Str where ]
-      :: check c (R.Dollar (actual, "value")) value ~where
+    | Variant (_, value) -> check c actual value ~where
     | Bool _ | Int _ | Float _ | Text _ | Absent _ | Tensor _ -> same (expr c value))
 ;;
 
@@ -424,8 +418,18 @@ let stub_call c name n (i : invoke) =
          R.named ("arg" ^ n) (if unchanged then id ("a" ^ n) else expr c value))
       (writes c i.args)
   in
+  (* The stub didn't raise if the library refused what it wrote back: it has to write it again. *)
+  let refused =
+    Call_plan.is_unit i.ret
+    && List.exists
+         (function
+           | Inout (view, _) -> (c.trace.collection view).refused
+           | _ -> false)
+         i.args
+  in
   let answer =
     match i.outcome with
+    | Failed _ when refused -> R.Call (id "list", updates)
     | Failed f -> call "stop" [ text f.message ]
     | Returned values ->
       let result = List.map (expr c) values in

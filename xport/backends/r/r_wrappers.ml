@@ -28,7 +28,12 @@ let x = R.Id "x"
 let call = R.call
 let function_of formals body = R.Fun (List.map (fun f -> f, None) formals, body)
 let self_ptr = R.Dollar (id "self", ".ptr")
-let package library = R.named "PACKAGE" (R.Str library)
+
+(* Reads go past R's method search on [self], which costs more than the call into C. *)
+let receiver_ptr = call ".subset2" [ id "self"; R.Str ".ptr" ]
+
+(* Registration makes each routine an object in the package's namespace, which needs no lookup by name. *)
+let native routine args = R.Call (id ".Call", R.arg (id routine) :: args)
 
 let rec transform_handles ~input ty value =
   let mapper t =
@@ -122,20 +127,18 @@ let argument (p : param) =
 let formals_of = Overload.formals
 let formal_names f = List.map (fun (p : param) -> p.name) (formals_of f)
 
-let call_native ~library f =
-  let receiver = if Xport_backend_common.Call_plan.has_receiver f then [ R.arg self_ptr ] else [] in
-  R.Call
-    ( id ".Call"
-    , (R.arg (R.Str (c_function f)) :: receiver)
-      @ List.map (fun p -> R.arg (argument p)) (formals_of f)
-      @ [ package library ] )
+let call_native f =
+  let receiver =
+    if Xport_backend_common.Call_plan.has_receiver f then [ R.arg receiver_ptr ] else []
+  in
+  native (c_function f) (receiver @ List.map (fun p -> R.arg (argument p)) (formals_of f))
 ;;
 
 let res = id "res"
 let result_field = R.Dollar (res, "result")
 
 let body ~library f =
-  let c = call_native ~library f in
+  let c = call_native f in
   let ret = Function.ret f in
   let wrap_collection cls value =
     call "lapply" [ value; function_of [ "x" ] [ call ".xp_wrap" [ id (r_class cls); x ] ] ]
@@ -225,10 +228,9 @@ let rec sketchable ty =
   | _ -> false
 ;;
 
-let score ~library ty =
+let score ty =
   match R_types.score_routine ty with
-  | Some routine ->
-    R.Call (id ".Call", [ R.arg (R.Str routine); R.arg (shim_value ty x); package library ])
+  | Some routine -> native routine [ R.arg (shim_value ty x) ]
   | None ->
     (match Kinds.kind ty with
      | Callback _ ->
@@ -239,13 +241,12 @@ let score ~library ty =
      | _ -> R.Lit "Inf")
 ;;
 
-let dispatch ?(args = call "list" [ id "..." ]) ?(receiver = false) ~library ~label ~body candidates
-  =
+let dispatch ?(args = call "list" [ id "..." ]) ?(receiver = false) ~label ~body candidates =
   let candidate f =
     let scores =
       List.map
         (fun (p : param) ->
-           let test = score ~library p.ty.ty in
+           let test = score p.ty.ty in
            function_of
              [ "x" ]
              ((if p.ty.access.nullable
@@ -287,7 +288,7 @@ let dispatch ?(args = call "list" [ id "..." ]) ?(receiver = false) ~library ~la
       ; R.arg (call ".xp_table" [ R.Str table_id; function_of [] [ table ] ])
       ; R.arg (function_of [ "i" ] [ call "switch" (id "i" :: List.map invoke candidates) ])
       ]
-      @ if receiver then [ R.arg self_ptr ] else [] )
+      @ if receiver then [ R.arg receiver_ptr ] else [] )
 ;;
 
 let formals_for f = List.map (fun n -> n, None) (formal_names f)
@@ -298,8 +299,7 @@ let overloaded_function ~library = function
   | [ f ] -> function_ ~library f
   | f :: _ as fs ->
     let name = r_function f in
-    R.Assign
-      (id name, function_of [ "..." ] [ dispatch ~library ~label:name ~body:(body ~library) fs ])
+    R.Assign (id name, function_of [ "..." ] [ dispatch ~label:name ~body:(body ~library) fs ])
   | [] -> assert false
 ;;
 
@@ -311,9 +311,7 @@ let overloaded_method ~library = function
       List.exists Overload.receiver_writable fs
       && List.exists (fun f -> not (Overload.receiver_writable f)) fs
     in
-    R.named
-      name
-      (function_of [ "..." ] [ dispatch ~receiver ~library ~label:name ~body:(body ~library) fs ])
+    R.named name (function_of [ "..." ] [ dispatch ~receiver ~label:name ~body:(body ~library) fs ])
   | [] -> assert false
 ;;
 
@@ -324,14 +322,13 @@ let adopt_handle otherwise =
     , otherwise )
 ;;
 
-let initialize_plain ~library c ctors =
+let initialize_plain c ctors =
   let handle = [ ".handle", Some null ] in
   match ctors with
   | [ ctor ] ->
     R.named
       "initialize"
-      (R.Fun
-         (formals_for ctor @ handle, [ adopt_handle [ assign_handle (call_native ~library ctor) ] ]))
+      (R.Fun (formals_for ctor @ handle, [ adopt_handle [ assign_handle (call_native ctor) ] ]))
   | [] ->
     R.named
       "initialize"
@@ -354,19 +351,15 @@ let initialize_plain ~library c ctors =
          ( ("...", None) :: handle
          , [ adopt_handle
                [ assign_handle
-                   (dispatch
-                      ~library
-                      ~label:(r_class c)
-                      ~body:(fun f -> [ call_native ~library f ])
-                      ctors)
+                   (dispatch ~label:(r_class c) ~body:(fun f -> [ call_native f ]) ctors)
                ]
            ] ))
 ;;
 
-let initialize ~library c ctors =
+let initialize c ctors =
   let normal, overrides = List.partition (fun f -> Function.name f = "new") ctors in
   match overrides with
-  | [] -> initialize_plain ~library c normal
+  | [] -> initialize_plain c normal
   | first :: _ ->
     let prefix = ".override." in
     let names =
@@ -383,17 +376,15 @@ let initialize ~library c ctors =
         , call ".xp_overrides" [ id ".overrides"; call "c" (List.map (fun n -> R.Str n) names) ] )
     in
     let dispatch_regular = function
-      | [ f ] -> R.Call (R.Fun (formals_for f, [ call_native ~library f ]), [ R.arg (id "...") ])
-      | calls ->
-        dispatch ~library ~label:(r_class c) ~body:(fun f -> [ call_native ~library f ]) calls
+      | [ f ] -> R.Call (R.Fun (formals_for f, [ call_native f ]), [ R.arg (id "...") ])
+      | calls -> dispatch ~label:(r_class c) ~body:(fun f -> [ call_native f ]) calls
     in
     (* Override arguments have reserved names, so they never consume constructor positionals. *)
     let override_call =
       dispatch
         ~args:(call "c" [ call "list" [ id "..." ]; id ".callbacks" ])
-        ~library
         ~label:(r_class c)
-        ~body:(fun f -> [ call_native ~library f ])
+        ~body:(fun f -> [ call_native f ])
         overrides
     in
     let overridden = [ setup; assign_handle override_call ] in
@@ -414,19 +405,12 @@ let initialize ~library c ctors =
          , [ adopt_handle otherwise ] ))
 ;;
 
-let release_method ~library c =
+let release_method c =
   R.named
     "release"
     (function_of
        []
-       [ call
-           "invisible"
-           [ R.Call
-               ( id ".Call"
-               , [ R.arg (R.Str (c_function (Class.release c))); R.arg self_ptr; package library ]
-               )
-           ]
-       ])
+       [ call "invisible" [ native (c_function (Class.release c)) [ R.arg receiver_ptr ] ] ])
 ;;
 
 let active_binding ~library getter setter =
@@ -463,9 +447,9 @@ let class_ ~library c ~ctors ~methods ~accessors =
   in
   let public =
     (R.named ".ptr" null
-     :: initialize ~library c ctors
+     :: initialize c ctors
      :: List.map (overloaded_method ~library) (Overload.groups Function.name methods))
-    @ [ release_method ~library c ]
+    @ [ release_method c ]
   in
   let active = List.map (fun g -> active_binding ~library g (setter_of g)) getters in
   R.Assign
@@ -513,18 +497,15 @@ let ops (v : Select.view) =
               @ [ call "NextMethod" [] ]) ))
 ;;
 
-let struct_ ~library (s, ty) =
+let struct_ (s, ty) =
   let names = List.map (fun (f : field) -> f.name) (Struct.fields s) in
   R.Assign
     ( id (r_struct s)
     , R.Fun
         ( List.map (fun n -> n, None) names
-        , [ R.Call
-              ( id ".Call"
-              , [ R.arg (R.Str (R_types.struct_constructor ty))
-                ; R.arg (R.Call (R.Raw "base::list", List.map (fun n -> R.named n (id n)) names))
-                ; package library
-                ] )
+        , [ native
+              (R_types.struct_constructor ty)
+              [ R.arg (R.Call (R.Raw "base::list", List.map (fun n -> R.named n (id n)) names)) ]
           ] ) )
 ;;
 
@@ -555,7 +536,7 @@ let generate ~library ~functions ~classes ~structs ~print_structs =
              ~accessors:v.view_accessors)
         classes
     @ List.filter_map ops classes
-    @ List.map (struct_ ~library) structs
+    @ List.map struct_ structs
     @ List.map (print_struct ~library) print_structs
   in
   "# Generated by xport, do not edit.\n\n"

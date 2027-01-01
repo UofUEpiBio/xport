@@ -10,7 +10,7 @@ let%test_unit "function wrappers" =
   in
   let text = Fixture.file g "R/toy.R" in
   assert (Fixture.contains text "add <- function(a, b) {");
-  assert (Fixture.contains text ".Call(\"xp_r_toy__add__0badcafe\", a, b, PACKAGE = \"toy\")");
+  assert (Fixture.contains text ".Call(xp_r_toy__add__0badcafe, a, b)");
   let lines = String.split_on_char '\n' (Fixture.file g "NAMESPACE") in
   assert (List.mem "export(add)" lines);
   assert (List.mem "useDynLib(toy, .registration = TRUE)" lines)

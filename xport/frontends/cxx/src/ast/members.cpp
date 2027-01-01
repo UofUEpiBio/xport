@@ -378,6 +378,18 @@ void Lowering::extract_members(const CXXRecordDecl *rd, int class_index) {
 void Lowering::begin(ASTContext &context, Sema &sema) {
 	context_ = &context;
 	sema_ = &sema;
+	for (Decl *top : context.getTranslationUnitDecl()->decls()) {
+		const auto *xport = dyn_cast<NamespaceDecl>(top);
+		if (xport == nullptr || xport->getName() != "xport") {
+			continue;
+		}
+
+		for (Decl *member : xport->decls()) {
+			if (auto *adapt = dyn_cast<ClassTemplateDecl>(member); adapt && adapt->getName() == "adapt") {
+				adapt_template_ = adapt;
+			}
+		}
+	}
 }
 
 void Lowering::drain_classes() {

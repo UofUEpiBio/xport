@@ -1,10 +1,76 @@
 #include "lowering.hpp"
 
+#include <clang/AST/QualTypeNames.h>
+#include <clang/Sema/Lookup.h>
+
 #include "declarations.hpp"
 
 #include <algorithm>
 
 namespace xport::ast {
+
+namespace {
+
+// What the generated shim calls on an adapter of each shape. Signatures are left to the shim's compiler.
+struct ShapeMembers {
+	std::string_view shape;
+	std::array<std::string_view, 4> required;
+};
+
+constexpr ShapeMembers shape_members[] = {
+    {"text", {"read", "build"}},
+    {"text_view", {"read", "build"}},
+    {"sequence", {"size", "read", "build"}},
+    {"view", {"data", "size", "over"}},
+    {"set", {"size", "read", "build"}},
+    {"map", {"size", "read", "build"}},
+    {"optional", {"has", "get", "none", "some"}},
+    {"pair", {"get", "build"}},
+    {"tuple", {"get", "build"}},
+    {"variant", {"index", "get", "build"}},
+    {"unique", {"release", "adopt"}},
+    {"shared", {"get"}},
+    {"weak", {"lock", "watch"}},
+    {"function", {"empty", "build"}},
+    {"function_view", {"over"}},
+};
+
+} // namespace
+
+bool Lowering::has_member(const ClassTemplateSpecializationDecl *adapter, std::string_view name) const {
+	clang::LookupResult found(*sema_, &context_->Idents.get(name), adapter->getLocation(),
+				  clang::Sema::LookupOrdinaryName);
+	found.suppressDiagnostics();
+	// Looks through base classes too.
+	sema_->LookupQualifiedName(found, const_cast<ClassTemplateSpecializationDecl *>(adapter));
+	return !found.empty();
+}
+
+std::expected<void, std::string> Lowering::check_members(const ClassTemplateSpecializationDecl *adapter,
+							 std::string_view shape, const std::string &written) const {
+	const auto missing = [&](std::string_view name) {
+		return std::unexpected("'" + written + "': its adapter has shape " + std::string(shape) + " but no `" +
+				       std::string(name) + "`");
+	};
+
+	const auto *entry = std::ranges::find(shape_members, shape, &ShapeMembers::shape);
+	if (entry == std::end(shape_members)) {
+		return std::unexpected("'" + written + "': `shape` must be one of xport::shapes");
+	}
+
+	for (std::string_view name : entry->required) {
+		if (!name.empty() && !has_member(adapter, name)) {
+			return missing(name);
+		}
+	}
+
+	// Data is read in bulk only if it can also be copied in bulk.
+	if (shape == "sequence" && has_member(adapter, "data") && !has_member(adapter, "copy")) {
+		return missing("copy");
+	}
+
+	return {};
+}
 
 std::expected<int, std::string> Lowering::unit() {
 	Type type;
@@ -35,78 +101,6 @@ std::vector<QualType> Lowering::template_types(const ClassTemplateSpecialization
 	}
 
 	return out;
-}
-
-std::expected<int, std::string>
-Lowering::lower_composite(const std::string &name, const std::vector<QualType> &elements, const std::string &display) {
-	Type type;
-	type.display = display;
-	std::vector<std::string> spellings;
-	for (const QualType &element : elements) {
-		if (element.isConstQualified() || element.isVolatileQualified()) {
-			return std::unexpected("'" + display + "': a const element type is not supported");
-		}
-
-		auto id = lower_value(element);
-		if (!id && (name == "pair" || name == "tuple") && element->isRecordType()) {
-			auto candidate = lower_value_inner(element);
-			if (candidate) {
-				Type item = out_.types[static_cast<size_t>(*candidate)];
-				if (item.kind == Kind::Class && out_.classes[static_cast<size_t>(item.decl)].copyable) {
-					item.value_handle = true;
-					item.contract_key = "value-handle";
-					id = intern(std::move(item));
-				}
-			}
-		}
-
-		if (!id) {
-			return std::unexpected(id.error());
-		}
-
-		type.args.push_back(*id);
-		type.view |= out_.types[static_cast<size_t>(*id)].view;
-		spellings.push_back(out_.types[static_cast<size_t>(*id)].cxx);
-	}
-
-	if (name == "optional") {
-		type.kind = Kind::Optional;
-	} else if (name == "variant") {
-		type.kind = Kind::Variant;
-	} else {
-		type.kind = Kind::Tuple;
-		type.pair = name == "pair";
-	}
-
-	type.cxx = "std::" + name + "<" + join(spellings, ", ") + ">";
-	return intern(std::move(type));
-}
-
-bool Lowering::has_policy(QualType actual, const char *name, QualType element, QualType mapped) const {
-	const auto *policy =
-	    dyn_cast_or_null<ClassTemplateSpecializationDecl>(actual.getCanonicalType()->getAsCXXRecordDecl());
-	if (policy == nullptr || std_name(policy->getSpecializedTemplate()) != name) {
-		return false;
-	}
-
-	const auto arguments = template_types(policy);
-	if (arguments.size() != 1) {
-		return false;
-	}
-
-	if (mapped.isNull()) {
-		return context_->hasSameType(arguments[0], element);
-	}
-
-	const auto *pair =
-	    dyn_cast_or_null<ClassTemplateSpecializationDecl>(arguments[0].getCanonicalType()->getAsCXXRecordDecl());
-	if (pair == nullptr || std_name(pair->getSpecializedTemplate()) != "std::pair") {
-		return false;
-	}
-
-	const auto fields = template_types(pair);
-	return fields.size() == 2 && context_->hasSameType(fields[0], element.withConst()) &&
-	       context_->hasSameType(fields[1], mapped);
 }
 
 std::expected<int, std::string> Lowering::lower_collection_element(QualType element) {
@@ -172,7 +166,7 @@ std::expected<int, std::string> Lowering::lower_pointer(QualType pointer) {
 
 	const Type &item = out_.types[static_cast<size_t>(*id)];
 	const bool collection = item.kind == Kind::Array || item.kind == Kind::Accessor;
-	if ((collection && (contains_view(*id) || contains_pointer(*id) || item.container == "span")) ||
+	if ((collection && (contains_view(*id) || contains_pointer(*id) || item.shape == "view")) ||
 	    (!collection && item.kind != Kind::Scalar && item.kind != Kind::String && item.kind != Kind::Enum)) {
 		return std::unexpected("'" + written +
 				       "': the pointee must be a scalar, enum, string or "
@@ -241,174 +235,6 @@ std::expected<int, std::string> Lowering::lower_pointer(QualType pointer) {
 	return intern(std::move(type));
 }
 
-std::expected<int, std::string> Lowering::lower_collection(const std::string &container,
-							   const ClassTemplateSpecializationDecl *spec,
-							   const std::vector<QualType> &elements,
-							   const std::string &display, HandleVector handle_vector) {
-	const bool map = container == "map" || container == "unordered_map";
-	const bool span = container == "span";
-	std::string native_hash;
-	bool standard = true;
-	if (container == "map") {
-		standard = has_policy(elements[2], "std::less", elements[0]) &&
-			   has_policy(elements[3], "std::allocator", elements[0], elements[1]);
-	} else if (container == "set") {
-		standard = has_policy(elements[1], "std::less", elements[0]) &&
-			   has_policy(elements[2], "std::allocator", elements[0]);
-	} else if (container == "unordered_map") {
-		standard = has_policy(elements[3], "std::equal_to", elements[0]) &&
-			   has_policy(elements[4], "std::allocator", elements[0], elements[1]);
-		if (standard && !has_policy(elements[2], "std::hash", elements[0])) {
-			const auto *hash = elements[2].getCanonicalType()->getAsCXXRecordDecl();
-			const auto *definition = hash == nullptr ? nullptr : hash->getDefinition();
-			// The ABI carries entries only. Reconstruct policies that have no
-			// state to preserve and can be constructed without arguments.
-			standard = definition != nullptr && has_public_access(definition) &&
-				   name_parts(definition).has_value() && definition->isEmpty() &&
-				   definition->getNumBases() == 0 && !definition->hasUserDeclaredConstructor() &&
-				   definition->hasSimpleDestructor();
-			if (standard) {
-				PrintingPolicy qualified = policy();
-				qualified.FullyQualifiedName = true;
-				native_hash = elements[2].getCanonicalType().getAsString(qualified);
-			}
-		}
-	} else if (container != "array" && !span) {
-		standard = has_policy(elements[1], "std::allocator", elements[0]);
-	}
-
-	if (!standard) {
-		return std::unexpected("'" + display + "': custom collection allocators and policies are unsupported");
-	}
-
-	Type type;
-	type.kind =
-	    map || container == "set" || container == "list" || container == "deque" ? Kind::Accessor : Kind::Array;
-	type.display = display;
-	type.container = container;
-	type.const_element = span && elements[0].isConstQualified();
-	if (elements[0].isVolatileQualified() || (!span && elements[0].isConstQualified())) {
-		return std::unexpected("'" + display + "': unsupported element qualifiers");
-	}
-
-	auto lower_element = [&]() -> std::expected<int, std::string> {
-		if (map) {
-			return lower_composite("pair", {elements[0], elements[1]}, display);
-		}
-
-		const QualType item_type = elements[0].getUnqualifiedType();
-		if (handle_vector == HandleVector::Unsupported || container != "vector") {
-			return lower_collection_element(item_type);
-		}
-
-		bool bad_deleter = false;
-		const auto smart = smart_pointer(item_type, bad_deleter);
-		if (handle_vector == HandleVector::Borrowed && !smart) {
-			const QualType object = item_type->isPointerType() ? item_type->getPointeeType() : item_type;
-			if (object->isRecordType() && !object.hasQualifiers()) {
-				auto id = lower_value_inner(object);
-				if (id && out_.types[static_cast<size_t>(*id)].kind == Kind::Class) {
-					type.borrowed_vector = true;
-					type.contract_key = "borrowed-vector";
-					if (!item_type->isPointerType()) {
-						return id;
-					}
-
-					Type pointer = out_.types[static_cast<size_t>(*id)];
-					pointer.cxx += " *";
-					pointer.contract_key = "borrowed-vector-element";
-					return intern(std::move(pointer));
-				}
-			}
-		}
-
-		if (!smart || smart->first != Form::SharedPtr || smart->second.hasQualifiers()) {
-			if (handle_vector == HandleVector::Borrowed) {
-				return std::unexpected("a receiver-owned vector requires class elements");
-			}
-
-			if (handle_vector == HandleVector::Snapshot && item_type->isRecordType()) {
-				auto value = lower_value_inner(item_type);
-				if (value) {
-					const auto &item = out_.types[static_cast<size_t>(*value)];
-					if (item.kind == Kind::Class &&
-					    out_.classes[static_cast<size_t>(item.decl)].copyable) {
-						return value;
-					}
-				}
-			}
-
-			return lower_collection_element(item_type);
-		}
-
-		auto pointee = lower_value_inner(smart->second);
-		if (!pointee) {
-			return std::unexpected(pointee.error());
-		}
-
-		Type shared = out_.types[static_cast<size_t>(*pointee)];
-		if (shared.kind != Kind::Class) {
-			return std::unexpected("a shared pointer collection must contain class handles");
-		}
-
-		if (handle_vector == HandleVector::Borrowed) {
-			type.borrowed_vector = true;
-			type.contract_key = "borrowed-vector";
-		}
-
-		shared.container = "shared_ptr";
-		shared.contract_key = "shared-vector-element";
-		shared.cxx = "std::shared_ptr<" + shared.cxx + ">";
-		return intern(std::move(shared));
-	};
-
-	auto element = lower_element();
-	if (!element) {
-		return std::unexpected(element.error());
-	}
-
-	const Type &item = out_.types[static_cast<size_t>(*element)];
-	if (span && (item.kind != Kind::Scalar || item.dtype == Dtype::Bool)) {
-		return std::unexpected("'" + display + "': span requires a non-boolean scalar element");
-	}
-
-	if (item.kind == Kind::Class) {
-		type.kind = Kind::Accessor;
-	}
-
-	type.args.push_back(*element);
-	type.view = item.view;
-	type.mutable_pointees = item.mutable_pointees;
-	type.retained_pointees = item.retained_pointees;
-	type.contract_key += item.contract_key;
-	type.cxx = "std::" + container + "<";
-	if (map) {
-		type.cxx += out_.types[static_cast<size_t>(item.args[0])].cxx + ", " +
-			    out_.types[static_cast<size_t>(item.args[1])].cxx;
-		if (!native_hash.empty()) {
-			type.cxx += ", " + native_hash;
-		}
-	} else {
-		type.cxx += std::string(type.const_element ? "const " : "") + item.cxx;
-	}
-
-	if (container == "array" || span) {
-		const auto extent = spec->getTemplateArgs()[1].getAsIntegral();
-		if (!span || !extent.isAllOnes()) {
-			// GDecl integers are signed OCaml ints.
-			if (extent.getActiveBits() > 62) {
-				return std::unexpected("'" + display + "': extent exceeds the GAD integer range");
-			}
-
-			type.extent = extent.getZExtValue();
-			type.cxx += ", " + std::to_string(*type.extent);
-		}
-	}
-
-	type.cxx += ">";
-	return intern(std::move(type));
-}
-
 std::expected<int, std::string> Lowering::lower_value_inner(QualType t, HandleVector handle_vector) {
 	const QualType canonical = t.getCanonicalType().getUnqualifiedType();
 	const std::string written = t.getAsString(policy());
@@ -421,51 +247,21 @@ std::expected<int, std::string> Lowering::lower_value_inner(QualType t, HandleVe
 	}
 
 	if (const CXXRecordDecl *rd = canonical->getAsCXXRecordDecl()) {
+		const auto adapter = adapter_for(canonical);
+		if (!adapter) {
+			return std::unexpected(adapter.error());
+		}
+
+		if (*adapter != nullptr) {
+			return lower_adapted(canonical, written, *adapter, handle_vector);
+		}
+
 		if (const auto *spec = dyn_cast<ClassTemplateSpecializationDecl>(rd);
 		    spec != nullptr && sm().isInSystemHeader(rd->getLocation())) {
 			const std::string name = std_name(spec->getSpecializedTemplate());
-			const auto elements = template_types(spec);
-			if (name == "std::basic_string" && elements.size() >= 1 && is_char(elements[0])) {
-				Type type;
-				type.kind = Kind::String;
-				type.cxx = "std::string";
-				type.display = "std::string";
-				return intern(std::move(type));
-			}
-
-			if (name == "std::basic_string_view" && elements.size() >= 1 && is_char(elements[0])) {
-				Type type;
-				type.kind = Kind::String;
-				type.cxx = "std::string_view";
-				type.display = "std::string_view";
-				type.view = true;
-				return intern(std::move(type));
-			}
-
-			if (name == "std::optional" && elements.size() == 1) {
-				return lower_composite("optional", elements, written);
-			}
-
-			if (name == "std::variant" && !elements.empty()) {
-				return lower_composite("variant", elements, written);
-			}
-
-			if ((name == "std::pair" && elements.size() == 2) || name == "std::tuple") {
-				return lower_composite(name == "std::pair" ? "pair" : "tuple", elements, written);
-			}
-
-			if (name == "std::vector" || name == "std::array" || name == "std::span" ||
-			    name == "std::map" || name == "std::unordered_map" || name == "std::list" ||
-			    name == "std::deque" || name == "std::set") {
-				return lower_collection(name.substr(5), spec, elements, written, handle_vector);
-			}
-
-			if (name == "std::function") {
-				return lower_callback(
-				    elements.empty() ? nullptr : elements.front()->getAs<FunctionProtoType>(), written);
-			}
-
-			return std::unexpected("'" + written + "': the standard type " + name + " is not supported");
+			return std::unexpected("'" + written + "': the standard type " + name +
+					       " is not supported (no xport::adapt applies to it; a container with a "
+					       "comparator, hasher or allocator that has state has none)");
 		}
 
 		if (sm().isInSystemHeader(rd->getLocation())) {
@@ -493,13 +289,376 @@ std::expected<int, std::string> Lowering::lower_value_inner(QualType t, HandleVe
 	return intern(std::move(type));
 }
 
+bool Lowering::holds_class(int type) const {
+	const Type &t = out_.types[static_cast<size_t>(type)];
+	return t.kind == Kind::Class || std::ranges::any_of(t.args, [&](int a) { return holds_class(a); });
+}
+
+std::expected<const ClassTemplateSpecializationDecl *, std::string> Lowering::adapter_for(QualType type) {
+	if (adapt_template_ == nullptr) {
+		return nullptr;
+	}
+
+	const SourceLocation at = adapt_template_->getLocation();
+	const unsigned errors = sema_->getDiagnostics().getClient()->getNumErrors();
+	TemplateArgumentListInfo arguments(at, at);
+	arguments.addArgument(
+	    TemplateArgumentLoc(TemplateArgument(type), context_->getTrivialTypeSourceInfo(type, at)));
+	const QualType adapt = sema_->CheckTemplateIdType(ElaboratedTypeKeyword::None, TemplateName(adapt_template_),
+							  at, arguments, nullptr, false);
+	const bool complete = !adapt.isNull() && sema_->isCompleteType(at, adapt);
+	// A broken specialization can still look complete.
+	if (sema_->getDiagnostics().getClient()->getNumErrors() != errors) {
+		return std::unexpected("'" + type.getAsString(policy()) + "': its xport::adapt has errors");
+	}
+
+	if (!complete) {
+		return nullptr;
+	}
+
+	return cast<ClassTemplateSpecializationDecl>(adapt->getAsCXXRecordDecl());
+}
+
+// Spelled from the lowered parts, so that fixed-width names such as int64_t stay portable, and without
+// defaulted arguments. A type of the library's own is spelled as Clang names it.
+std::expected<std::string, std::string> Lowering::spelling(QualType type, const std::vector<Part> &parts) const {
+	const auto *spec = dyn_cast<ClassTemplateSpecializationDecl>(type->getAsCXXRecordDecl());
+	if (spec == nullptr || !sm().isInSystemHeader(spec->getLocation())) {
+		return TypeName::getFullyQualifiedName(type, *context_, policy(), true);
+	}
+
+	const auto arguments = spec->getTemplateArgs().asArray();
+	const TemplateParameterList *parameters = spec->getSpecializedTemplate()->getTemplateParameters();
+	size_t count = arguments.size();
+	while (count > 0 && arguments[count - 1].getKind() != TemplateArgument::Pack &&
+	       clang::isSubstitutedDefaultArgument(*context_, arguments[count - 1],
+						   parameters->getParam(static_cast<unsigned>(count - 1)), arguments,
+						   0)) {
+		--count;
+	}
+
+	std::vector<std::string> spelled;
+	const auto spell = [&](const auto &self, const TemplateArgument &argument) -> bool {
+		if (argument.getKind() == TemplateArgument::Pack) {
+			return std::ranges::all_of(argument.pack_elements(),
+						   [&](const TemplateArgument &inner) { return self(self, inner); });
+		}
+
+		if (argument.getKind() == TemplateArgument::Integral) {
+			// All ones is a span's dynamic extent, which is its default.
+			if (!argument.getAsIntegral().isAllOnes()) {
+				spelled.push_back(std::to_string(argument.getAsIntegral().getZExtValue()));
+			}
+
+			return true;
+		}
+
+		if (argument.getKind() != TemplateArgument::Type) {
+			return false;
+		}
+
+		const QualType given = argument.getAsType();
+		for (const Part &part : parts) {
+			if (context_->hasSameUnqualifiedType(part.type, given)) {
+				spelled.push_back((given.isConstQualified() ? "const " : "") + part.cxx);
+				return true;
+			}
+		}
+
+		const auto *record = given->getAsCXXRecordDecl();
+		if (record != nullptr && !sm().isInSystemHeader(record->getLocation()) &&
+		    (!has_public_access(record) || !name_parts(record))) {
+			return false;
+		}
+
+		spelled.push_back(TypeName::getFullyQualifiedName(given, *context_, policy(), false));
+		return true;
+	};
+
+	for (size_t i = 0; i < count; i++) {
+		if (!spell(spell, arguments[i])) {
+			return std::unexpected("'" + type.getAsString(policy()) +
+					       "': a template argument cannot be named from outside");
+		}
+	}
+
+	return std_name(spec->getSpecializedTemplate()) + "<" + join(spelled, ", ") + ">";
+}
+
+std::expected<int, std::string> Lowering::lower_adapted(QualType type, const std::string &written,
+							const ClassTemplateSpecializationDecl *adapter,
+							HandleVector handle_vector) {
+	const auto alias = [&](llvm::StringRef name) -> const TypedefNameDecl * {
+		for (const Decl *member : adapter->decls()) {
+			if (const auto *found = dyn_cast<TypedefNameDecl>(member); found && found->getName() == name) {
+				return found;
+			}
+		}
+
+		return nullptr;
+	};
+
+	const TypedefNameDecl *declared = alias("shape");
+	if (declared == nullptr) {
+		return std::unexpected("'" + written + "': its xport::adapt declares no `shape`");
+	}
+
+	const CXXRecordDecl *shape = declared->getUnderlyingType().getCanonicalType()->getAsCXXRecordDecl();
+	if (shape == nullptr || !llvm::StringRef(shape->getQualifiedNameAsString()).starts_with("xport::shapes::")) {
+		return std::unexpected("'" + written + "': `shape` must be one of xport::shapes");
+	}
+
+	std::vector<QualType> parts;
+	std::optional<llvm::APSInt> extent;
+	if (const auto *spec = dyn_cast<ClassTemplateSpecializationDecl>(shape)) {
+		parts = template_types(spec);
+		const auto arguments = spec->getTemplateArgs().asArray();
+		if (arguments.size() == 2 && arguments[1].getKind() == TemplateArgument::Integral &&
+		    !arguments[1].getAsIntegral().isAllOnes()) {
+			extent = arguments[1].getAsIntegral();
+		}
+	}
+
+	// GDecl integers are signed OCaml ints.
+	if (extent && extent->getActiveBits() > 62) {
+		return std::unexpected("'" + written + "': extent exceeds the GAD integer range");
+	}
+
+	if (auto checked = check_members(adapter, shape->getName(), written); !checked) {
+		return std::unexpected(checked.error());
+	}
+
+	if (!adapting_.insert(type.getTypePtr()).second) {
+		return std::unexpected("'" + written + "': its adapter refers back to itself");
+	}
+
+	Type made;
+	made.shape = shape->getNameAsString();
+	made.display = written;
+	if (extent) {
+		made.extent = extent->getZExtValue();
+	}
+
+	const auto *spec = dyn_cast<ClassTemplateSpecializationDecl>(type->getAsCXXRecordDecl());
+	made.container = spec != nullptr ? spec->getSpecializedTemplate()->getNameAsString()
+					 : type->getAsCXXRecordDecl()->getNameAsString();
+
+	if (made.shape == "unique" || made.shape == "shared" || made.shape == "weak") {
+		adapting_.erase(type.getTypePtr());
+		return std::unexpected("'" + written + "': a smart pointer must be a direct parameter or result");
+	}
+
+	if (made.shape == "function" || made.shape == "function_view") {
+		adapting_.erase(type.getTypePtr());
+		add_adapter_file(adapter);
+		auto id = lower_callback(parts.front()->getAs<FunctionProtoType>(), written, type);
+		if (!id || made.shape == "function") {
+			return id;
+		}
+
+		Type view = out_.types[static_cast<size_t>(*id)];
+		view.shape = made.shape;
+		view.contract_key += made.shape; // converted differently from a callable that owns
+		return intern(std::move(view));
+	}
+
+	std::vector<Part> spelled;
+	std::expected<void, std::string> lowered;
+	if (made.shape == "text" || made.shape == "text_view") {
+		made.kind = Kind::String;
+		made.view = made.shape == "text_view";
+	} else if (made.shape == "optional" || made.shape == "pair" || made.shape == "tuple" ||
+		   made.shape == "variant") {
+		lowered = lower_parts(made, parts, written, spelled);
+	} else {
+		lowered = lower_items(made, parts, has_member(adapter, "data"), written, handle_vector, spelled);
+	}
+
+	adapting_.erase(type.getTypePtr());
+	if (!lowered) {
+		const bool library = spec == nullptr || !sm().isInSystemHeader(spec->getLocation());
+		return std::unexpected(library ? "'" + written + "', adapted: " + lowered.error() : lowered.error());
+	}
+
+	if (const TypedefNameDecl *name = alias("spelling")) {
+		made.cxx = TypeName::getFullyQualifiedName(name->getUnderlyingType(), *context_, policy(), false);
+		made.display = made.cxx;
+	} else {
+		auto cxx = spelling(type, spelled);
+		if (!cxx) {
+			return std::unexpected(cxx.error());
+		}
+
+		made.cxx = *cxx;
+	}
+
+	add_adapter_file(adapter);
+	return intern(std::move(made));
+}
+
+std::expected<void, std::string> Lowering::lower_parts(Type &made, const std::vector<QualType> &parts,
+						       const std::string &written, std::vector<Part> &spelled) {
+	const bool fields = made.shape == "pair" || made.shape == "tuple";
+	for (const QualType &part : parts) {
+		if (part.isConstQualified() || part.isVolatileQualified()) {
+			return std::unexpected("'" + written + "': a const element type is not supported");
+		}
+
+		auto id = lower_value(part);
+		if (!id && fields && part->isRecordType()) {
+			auto candidate = lower_value_inner(part);
+			if (candidate) {
+				Type item = out_.types[static_cast<size_t>(*candidate)];
+				if (item.kind == Kind::Class && out_.classes[static_cast<size_t>(item.decl)].copyable) {
+					item.value_handle = true;
+					item.contract_key = "value-handle";
+					id = intern(std::move(item));
+				}
+			}
+		}
+
+		if (!id) {
+			return std::unexpected(id.error());
+		}
+
+		made.args.push_back(*id);
+		made.view |= out_.types[static_cast<size_t>(*id)].view;
+		spelled.push_back({part, out_.types[static_cast<size_t>(*id)].cxx});
+	}
+
+	made.kind = made.shape == "optional" ? Kind::Optional : made.shape == "variant" ? Kind::Variant : Kind::Tuple;
+	made.pair = made.shape == "pair";
+	return {};
+}
+
+std::expected<void, std::string> Lowering::lower_items(Type &made, const std::vector<QualType> &parts, bool data,
+						       const std::string &written, HandleVector handle_vector,
+						       std::vector<Part> &spelled) {
+	const bool view = made.shape == "view", map = made.shape == "map";
+	const QualType first = parts.front();
+	if (!map && (first.isVolatileQualified() || (!view && first.isConstQualified()))) {
+		return std::unexpected("'" + written + "': unsupported element qualifiers");
+	}
+
+	// A map's entries are pairs of its keys and values, whatever the map's own entry type is.
+	std::expected<int, std::string> element;
+	if (map) {
+		Type entry;
+		entry.shape = "pair";
+		entry.display = written;
+		if (auto lowered = lower_parts(entry, parts, written, spelled); !lowered) {
+			return lowered;
+		}
+
+		entry.cxx = "std::pair<" + spelled[0].cxx + ", " + spelled[1].cxx + ">";
+		entry.container = "pair";
+		element = intern(std::move(entry));
+	} else if (made.shape == "sequence" && data && !made.extent && handle_vector != HandleVector::Unsupported) {
+		element = lower_handle_element(made, first.getUnqualifiedType(), handle_vector);
+	} else {
+		element = lower_collection_element(first.getUnqualifiedType());
+	}
+
+	if (!element) {
+		return std::unexpected(element.error());
+	}
+
+	const Type &item = out_.types[static_cast<size_t>(*element)];
+	if (view && (item.kind != Kind::Scalar || item.dtype == Dtype::Bool)) {
+		return std::unexpected("'" + written + "': span requires a non-boolean scalar element");
+	}
+
+	// Items in order cross as an array; handles, and items with no order to index by, through an accessor.
+	const bool ordered = view || made.shape == "sequence";
+	made.kind = ordered && item.kind != Kind::Class ? Kind::Array : Kind::Accessor;
+	made.contiguous = made.shape == "sequence" && data && item.kind == Kind::Scalar && item.dtype != Dtype::Bool;
+	made.const_element = view && first.isConstQualified();
+	made.args = {*element};
+	made.view = item.view;
+	made.mutable_pointees = item.mutable_pointees;
+	made.retained_pointees = item.retained_pointees;
+	made.contract_key += item.contract_key;
+	if (!map) {
+		spelled.push_back({first, item.cxx});
+	}
+
+	return {};
+}
+
+// The element of a sequence that may hold handles to the library's objects.
+std::expected<int, std::string> Lowering::lower_handle_element(Type &sequence, QualType item_type,
+							       HandleVector handle_vector) {
+	const auto smart = smart_pointer(item_type);
+	if (handle_vector == HandleVector::Borrowed && !smart) {
+		const QualType object = item_type->isPointerType() ? item_type->getPointeeType() : item_type;
+		if (object->isRecordType() && !object.hasQualifiers()) {
+			auto id = lower_value_inner(object);
+			if (id && out_.types[static_cast<size_t>(*id)].kind == Kind::Class) {
+				sequence.borrowed_vector = true;
+				sequence.contract_key = "borrowed-vector";
+				if (!item_type->isPointerType()) {
+					return id;
+				}
+
+				Type pointer = out_.types[static_cast<size_t>(*id)];
+				pointer.cxx += " *";
+				pointer.contract_key = "borrowed-vector-element";
+				return intern(std::move(pointer));
+			}
+		}
+	}
+
+	if (!smart || smart->form != Form::SharedPtr || smart->pointee.hasQualifiers()) {
+		if (handle_vector == HandleVector::Borrowed) {
+			return std::unexpected("a receiver-owned vector requires class elements");
+		}
+
+		if (handle_vector == HandleVector::Snapshot && item_type->isRecordType()) {
+			auto value = lower_value_inner(item_type);
+			if (value) {
+				const auto &item = out_.types[static_cast<size_t>(*value)];
+				if (item.kind == Kind::Class && out_.classes[static_cast<size_t>(item.decl)].copyable) {
+					return value;
+				}
+			}
+		}
+
+		return lower_collection_element(item_type);
+	}
+
+	auto pointee = lower_value_inner(smart->pointee);
+	if (!pointee) {
+		return std::unexpected(pointee.error());
+	}
+
+	Type shared = out_.types[static_cast<size_t>(*pointee)];
+	if (shared.kind != Kind::Class) {
+		return std::unexpected("a shared pointer collection must contain class handles");
+	}
+
+	if (handle_vector == HandleVector::Borrowed) {
+		sequence.borrowed_vector = true;
+		sequence.contract_key = "borrowed-vector";
+	}
+
+	shared.container = "shared_ptr";
+	shared.contract_key = "shared-vector-element";
+	auto holder = holder_of(*smart, shared.cxx);
+	if (!holder) {
+		return std::unexpected(holder.error());
+	}
+
+	shared.cxx = *holder;
+	return intern(std::move(shared));
+}
+
 std::expected<int, std::string> Lowering::lower_value(QualType t) {
 	auto id = lower_value_inner(t);
 	if (id && out_.types[static_cast<size_t>(*id)].kind == Kind::Callback) {
 		return std::unexpected("a callback must be a direct parameter or result");
 	}
 
-	if (id && out_.types[static_cast<size_t>(*id)].container == "span") {
+	if (id && out_.types[static_cast<size_t>(*id)].shape == "view") {
 		return std::unexpected("'" + t.getAsString(policy()) +
 				       "': a span must be a direct parameter or result");
 	}
@@ -513,37 +672,62 @@ std::expected<int, std::string> Lowering::lower_value(QualType t) {
 	return id;
 }
 
-std::optional<std::pair<Form, QualType>> Lowering::smart_pointer(QualType t, bool &unsupported_deleter) const {
-	const CXXRecordDecl *rd = t.getCanonicalType()->getAsCXXRecordDecl();
-	const auto *spec = rd != nullptr ? dyn_cast<ClassTemplateSpecializationDecl>(rd) : nullptr;
-	if (spec == nullptr || !sm().isInSystemHeader(rd->getLocation())) {
+void Lowering::add_adapter_file(const ClassTemplateSpecializationDecl *adapter) {
+	// The adapters xport ships come with xport.h.
+	if (const std::string file = locate(adapter).file; file != locate(adapt_template_).file) {
+		out_.adapter_files.insert(file);
+	}
+}
+
+std::optional<Lowering::SmartPointer> Lowering::smart_pointer(QualType t) {
+	const QualType type = t.getCanonicalType().getUnqualifiedType();
+	if (type->getAsCXXRecordDecl() == nullptr) {
 		return std::nullopt;
 	}
 
-	const std::string name = std_name(spec->getSpecializedTemplate());
-	const auto elements = template_types(spec);
-	if (name == "std::unique_ptr" && !elements.empty()) {
-		if (elements.size() > 1) {
-			const CXXRecordDecl *deleter = elements[1]->getAsCXXRecordDecl();
-			if (deleter == nullptr || !isa<ClassTemplateSpecializationDecl>(deleter) ||
-			    std_name(cast<ClassTemplateSpecializationDecl>(deleter)->getSpecializedTemplate()) !=
-				"std::default_delete") {
-				unsupported_deleter = true;
-			}
+	// An adapter with errors is reported by whatever lowers the type next.
+	const auto adapter = adapter_for(type);
+	if (!adapter || *adapter == nullptr) {
+		return std::nullopt;
+	}
+
+	for (const Decl *member : (*adapter)->decls()) {
+		const auto *alias = dyn_cast<TypedefNameDecl>(member);
+		if (alias == nullptr || alias->getName() != "shape") {
+			continue;
 		}
 
-		return std::pair{Form::UniquePtr, elements[0]};
-	}
+		const auto *shape = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+		    alias->getUnderlyingType().getCanonicalType()->getAsCXXRecordDecl());
+		if (shape == nullptr ||
+		    !llvm::StringRef(shape->getQualifiedNameAsString()).starts_with("xport::shapes::")) {
+			break;
+		}
 
-	if (name == "std::shared_ptr" && elements.size() == 1) {
-		return std::pair{Form::SharedPtr, elements[0]};
-	}
+		const llvm::StringRef name = shape->getName();
+		if (name != "unique" && name != "shared" && name != "weak") {
+			break;
+		}
 
-	if (name == "std::weak_ptr" && elements.size() == 1) {
-		return std::pair{Form::WeakPtr, elements[0]};
+		const Form form = name == "unique"   ? Form::UniquePtr
+				  : name == "shared" ? Form::SharedPtr
+						     : Form::WeakPtr;
+		return SmartPointer{form, template_types(shape).front(), type, *adapter};
 	}
 
 	return std::nullopt;
+}
+
+std::expected<std::string, std::string> Lowering::holder_of(const SmartPointer &pointer, const std::string &pointee) {
+	const char *shape = pointer.form == Form::UniquePtr   ? "unique"
+			    : pointer.form == Form::SharedPtr ? "shared"
+							      : "weak";
+	if (auto checked = check_members(pointer.adapter, shape, pointer.type.getAsString(policy())); !checked) {
+		return std::unexpected(checked.error());
+	}
+
+	add_adapter_file(pointer.adapter);
+	return spelling(pointer.type, {{pointer.pointee, pointee}});
 }
 
 std::expected<TypeUse, std::string> Lowering::lower_use(QualType t, bool result) {
@@ -575,20 +759,14 @@ std::expected<TypeUse, std::string> Lowering::lower_use(QualType t, bool result)
 				       "or std::string_view)");
 	}
 
-	bool bad_deleter = false;
-	if (auto smart = smart_pointer(base, bad_deleter)) {
-		if (bad_deleter) {
-			return std::unexpected("'" + use.display +
-					       "': a unique_ptr with a custom deleter is not supported");
-		}
-
-		if (smart->second.isVolatileQualified()) {
+	if (auto smart = smart_pointer(base)) {
+		if (smart->pointee.isVolatileQualified()) {
 			return std::unexpected("'" + use.display +
 					       "': volatile smart-pointer pointees are unsupported");
 		}
 
 		const bool by_value = form == Form::Value;
-		const bool copyable = smart->first != Form::UniquePtr;
+		const bool copyable = smart->form != Form::UniquePtr;
 		// Copy the control block from a returned reference. For input, a
 		// non-const reference could reassign the caller's smart pointer.
 		bool input_copy = false;
@@ -600,8 +778,8 @@ std::expected<TypeUse, std::string> Lowering::lower_use(QualType t, bool result)
 
 		const bool copy_reference =
 		    copyable && (form == Form::ConstLRef || (form == Form::LRef && (result || input_copy)));
-		const bool shared_inout = !result && form == Form::LRef && smart->first == Form::SharedPtr &&
-					  !smart->second.hasQualifiers() && !input_copy;
+		const bool shared_inout = !result && form == Form::LRef && smart->form == Form::SharedPtr &&
+					  !smart->pointee.hasQualifiers() && !input_copy;
 		if (!by_value && !copy_reference && !shared_inout) {
 			return std::unexpected("'" + use.display +
 					       (copyable && form == Form::LRef
@@ -611,19 +789,24 @@ std::expected<TypeUse, std::string> Lowering::lower_use(QualType t, bool result)
 						    : "': this smart-pointer form must be passed by value"));
 		}
 
-		auto pointee = lower_value_inner(smart->second.getUnqualifiedType());
+		auto pointee = lower_value_inner(smart->pointee.getUnqualifiedType());
 		if (!pointee) {
 			return std::unexpected(pointee.error());
 		}
 
 		const Type &item = out_.types[static_cast<size_t>(*pointee)];
-		if (smart->first == Form::SharedPtr && smart->second.isConstQualified() &&
+		if (smart->form == Form::SharedPtr && smart->pointee.isConstQualified() &&
 		    (item.kind == Kind::Array || item.kind == Kind::Accessor) && !contains_view(*pointee) &&
-		    !contains_pointer(*pointee) && item.container != "span") {
+		    !contains_pointer(*pointee) && item.shape != "view") {
 			Type optional;
 			optional.kind = Kind::Optional;
 			optional.container = "shared_const_collection";
-			optional.cxx = "std::shared_ptr<const " + item.cxx + ">";
+			auto holder = holder_of(*smart, item.cxx);
+			if (!holder) {
+				return std::unexpected(holder.error());
+			}
+
+			optional.cxx = *holder;
 			optional.display = use.display;
 			optional.args.push_back(*pointee);
 			use.type = intern(std::move(optional));
@@ -631,18 +814,24 @@ std::expected<TypeUse, std::string> Lowering::lower_use(QualType t, bool result)
 			return use;
 		}
 
-		if (smart->second.isConstQualified() || item.kind != Kind::Class) {
+		if (smart->pointee.isConstQualified() || item.kind != Kind::Class) {
 			return std::unexpected("'" + use.display +
 					       "': a smart pointer must own a mutable class or "
 					       "share a const collection");
 		}
 
+		auto holder = holder_of(*smart, item.cxx);
+		if (!holder) {
+			return std::unexpected(holder.error());
+		}
+
 		if (shared_inout) {
-			use.type = shared_handle_value(*pointee);
+			use.type = shared_handle_value(*pointee, *holder);
 			use.form = Form::LRef;
 		} else {
 			use.type = *pointee;
-			use.form = smart->first;
+			use.form = smart->form;
+			use.holder = *holder;
 		}
 
 		return use;
@@ -669,9 +858,12 @@ std::expected<TypeUse, std::string> Lowering::lower_use(QualType t, bool result)
 		return std::unexpected(id.error());
 	}
 
-	if (out_.types[static_cast<size_t>(*id)].container == "span" && form != Form::Value &&
-	    form != Form::ConstLRef) {
+	if (out_.types[static_cast<size_t>(*id)].shape == "view" && form != Form::Value && form != Form::ConstLRef) {
 		return std::unexpected("'" + use.display + "': pass a span by value or const reference");
+	}
+
+	if (result && out_.types[static_cast<size_t>(*id)].shape == "function_view") {
+		return std::unexpected("'" + use.display + "': a callable that owns nothing can only be a parameter");
 	}
 
 	if (out_.types[static_cast<size_t>(*id)].kind == Kind::Callback && form != Form::Value &&

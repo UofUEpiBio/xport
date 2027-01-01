@@ -2,7 +2,6 @@ xp_replay <- new.env()
 xp_replay$failures <- character()
 xp_replay$uncalled <- list()
 
-# Remembered as well as raised: an error inside a callback can be caught on the way out.
 xp_mismatch <- function(...) {
   message <- paste0(...)
   xp_replay$failures <- c(xp_replay$failures, message)

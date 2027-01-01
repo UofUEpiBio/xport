@@ -43,7 +43,65 @@ template <class Body> static xp_status failure_of(Body &&body) {
 	return status;
 }
 
+static void write_back_lengths() {
+	std::vector<int> fixed = {1, 2};
+	check(failure_of([&] { xport::write_back(fixed, {3}); }) == XP_ERR_INVALID_ARGUMENT && fixed.size() == 2,
+	      "a callback can't shorten a filled vector");
+	std::vector<int> empty;
+	xport::write_back(empty, {3});
+	std::string text = "a";
+	xport::write_back(text, std::string("abc"));
+	std::set<int> set = {1, 2};
+	xport::write_back(set, {3});
+	check(empty.size() == 1 && text == "abc" && set.size() == 1, "empty vectors, strings and sets take any length");
+}
+
+// A library's own shared pointer, with no way to adopt a std::shared_ptr.
+template <class T> struct Theirs {
+	std::shared_ptr<T> inner;
+};
+
+template <class T> struct xport::adapt<Theirs<T>> {
+	using shape = xport::shapes::shared<T>;
+	static T *get(const Theirs<T> &pointer) { return pointer.inner.get(); }
+};
+
+// A count kept in the object, which can take over an object that has no owner.
+struct Intrusive {
+	std::shared_ptr<int> inner;
+};
+
+template <> struct xport::adapt<Intrusive> {
+	using shape = xport::shapes::shared<int>;
+	static int *get(const Intrusive &pointer) { return pointer.inner.get(); }
+	static Intrusive adopt(int *object) { return {std::shared_ptr<int>(object)}; }
+};
+
+static const xp_type_info int_type = {"int", 5, 0, nullptr};
+
+static void adopted_pointers() {
+	xp_handle h = xport::new_owned(std::make_unique<int>(7), &int_type);
+	const Intrusive first = xport::take_pointer<Intrusive, int>(h, &int_type);
+	const Intrusive second = xport::take_pointer<Intrusive, int>(h, &int_type);
+	check(*first.inner == 7 && first.inner == second.inner, "an owned object is adopted once");
+	xport::release_handle<int>(h, &int_type);
+}
+
+static void foreign_pointers() {
+	const auto object = std::make_shared<int>(1);
+	std::shared_ptr<int> carried = xport::to_shared(Theirs<int>{object});
+	check(carried.get() == object.get() && object.use_count() == 2, "a library's pointer is kept alive");
+	check(xport::from_shared<Theirs<int>>(carried).inner == object, "and handed back as it was");
+	check(failure_of([&] { xport::from_shared<Theirs<int>>(object); }) == XP_ERR_INVALID_ARGUMENT,
+	      "one it did not hand out cannot be taken over");
+	carried.reset();
+	check(object.use_count() == 1, "dropping the last copy drops the library's pointer");
+}
+
 int main() {
+	write_back_lengths();
+	foreign_pointers();
+	adopted_pointers();
 	{
 		xp_handle h = xport::new_owned(std::make_unique<Counter>(3), &counter_type);
 		check(h.type == &counter_type && h.ptr != nullptr, "an owned handle");

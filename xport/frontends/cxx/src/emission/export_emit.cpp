@@ -158,9 +158,9 @@ public:
 				     "*updated, xp_error **err) {\n"
 				  << "\t\t\treturn xport::guard(err, {}, [&] "
 				     "{\n\t\t\t\txport::ResultStorage inputs;\n"
-				  << "\t\t\t\t*static_cast<" << cpp
-				  << " *>(context) = " << from_c(child, "*static_cast<const " + c + " *>(updated)")
-				  << ";\n\t\t\t});\n\t\t} };\n\t}\n";
+				  << "\t\t\t\txport::write_back(*static_cast<" << cpp << " *>(context), " << cpp << "("
+				  << from_c(child, "*static_cast<const " + c + " *>(updated)")
+				  << "));\n\t\t\t});\n\t\t} };\n\t}\n";
 				continue;
 			}
 
@@ -223,17 +223,25 @@ public:
 					std::unreachable();
 				}(*native.callback_handle);
 
+				const std::string taken =
+				    std::string("xport::") + take + "<" + cls + ">(in.value, " + info + ")";
+				const std::string from =
+				    value ? taken
+				    : shared
+					? "xport::take_pointer<" + native.cxx + ", " + cls + ">(in.value, " + info + ")"
+					: "xport::from_unique<" + native.cxx + ">(" + taken + ")";
+				const std::string held =
+				    value ? "std::make_unique<" + cls + ">(std::move_if_noexcept(v))"
+					  : std::string("xport::") + (shared ? "to_shared" : "to_unique") +
+						"(std::move(v))";
 				o << "\tstatic " << native.cxx << " decode_result(const " << abi
-				  << " &in, xport::ResultStorage &, xport::ResultStorage "
-				     "&) {\n\t\treturn xport::"
-				  << take << "<" << cls << ">(in.value, " << info << ");\n\t}\n";
+				  << " &in, xport::ResultStorage &, xport::ResultStorage &) {\n\t\treturn " << from
+				  << ";\n\t}\n";
 				o << "\tstatic void encode_result(" << native.cxx << " v, " << abi
 				  << " &out, xport::ResultStorage &strings, xport::ResultStorage "
 				     "&) {\n\t\tout = xport::own_callback_result<"
-				  << (shared ? "true" : "false") << ">("
-				  << (value ? "std::make_unique<" + cls + ">(std::move_if_noexcept(v))"
-					    : "std::move(v)")
-				  << ", " << info << ", strings);\n\t}\n";
+				  << (shared ? "true" : "false") << ">(" << held << ", " << info
+				  << ", strings);\n\t}\n";
 				continue;
 			}
 
@@ -263,7 +271,7 @@ public:
 		case Kind::Enum:
 			return "static_cast<" + t.cxx + ">(" + expr + ")";
 		case Kind::String:
-			return t.view ? "xport::view_of(" + expr + ")" : "std::string(xport::view_of(" + expr + "))";
+			return "xport::adapt<" + t.cxx + ">::build(xport::view_of(" + expr + "))";
 		case Kind::Struct:
 		case Kind::Optional:
 		case Kind::Pointer:
@@ -299,7 +307,7 @@ public:
 		case Kind::Enum:
 			return out + " = static_cast<int64_t>(" + value + ");";
 		case Kind::String:
-			return out + " = strings.copy(" + value + ");";
+			return out + " = strings.copy(xport::adapt<" + t.cxx + ">::read(" + value + "));";
 		case Kind::Struct:
 		case Kind::Optional:
 		case Kind::Pointer:
@@ -446,13 +454,11 @@ private:
 			const ClassDecl &cls = m_.classes[static_cast<size_t>(item.decl)];
 			const std::string info = "&" + plan_.type_symbols[static_cast<size_t>(item.decl)];
 			o << "\n[[maybe_unused]] static " << t.cxx << " from_c_" << id << "(const " << c
-			  << " &in, xport::ResultStorage &) {\n\t" << t.cxx
-			  << " result;\n\tconst size_t size = "
-			     "xport::accessor_size(in);\n\tresult.reserve(size);\n"
-			  << "\tfor (size_t i = 0; i < size; ++i) {\n"
-			  << "\t\tresult.push_back(xport::" << (shared ? "take_shared" : "take_value") << "<" << cls.cxx
-			  << ">(xport::accessor_element<xp_handle>(in, i), " << info
-			  << "));\n\t}\n\treturn result;\n}\n"
+			  << " &in, xport::ResultStorage &) {\n\tsize_t i = 0;\n\treturn xport::adapt<" << t.cxx
+			  << ">::build(xport::accessor_size(in), [&] {\n\t\treturn "
+			  << (shared ? "xport::take_pointer<" + item.cxx + ", " : std::string("xport::take_value<"))
+			  << cls.cxx << ">(xport::accessor_element<xp_handle>(in, i++), " << info << ")"
+			  << ";\n\t});\n}\n"
 			  << "\n[[maybe_unused]] static void to_c_" << id << "(const " << t.cxx << " &v, " << c
 			  << " &out, xport::ResultStorage &storage) {\n\tout = "
 			     "xport::handle_accessor<"
@@ -460,60 +466,118 @@ private:
 			return;
 		}
 
-		const std::string element_c = plan_.gad_type(element).c_name;
-		const bool accessor = t.kind == Kind::Accessor;
-		const bool span = t.container == "span";
-		const bool map = t.container == "map" || t.container == "unordered_map";
+		if (t.shape == "view") {
+			emit_view(o, id, t);
+		} else {
+			emit_members(o, id, t);
+		}
+	}
+
+	// A view is read into storage of its own, which it can then be laid over.
+	void emit_view(std::ostringstream &o, int id, const Type &t) const {
+		const int element = t.args[0];
+		const Type &item = m_.types[static_cast<size_t>(element)];
+		const std::string c = plan_.gad_type(id).c_name, element_c = plan_.gad_type(element).c_name;
+		const std::string adapter = "xport::adapt<" + t.cxx + ">", storage = "std::vector<" + item.cxx + ">";
+		const std::string dtype = "XP_" + upper_identifier(dtype_name(item.dtype));
+		o << "\n[[maybe_unused]] static " << storage << "\nfrom_c_" << id << "(const " << c
+		  << " &in, [[maybe_unused]] xport::ResultStorage &inputs) {\n"
+		  << "\tconst size_t count = xport::array_size(in, " << dtype << ");\n";
+		if (t.extent) {
+			o << "\txport::check_extent(count, " << *t.extent << ");\n";
+		}
+
+		o << "\t" << storage << " result;\n";
+		if (item.dtype != Dtype::Bool) {
+			o << "\tif (const auto *data = xport::array_data<" << item.cxx << ", " << element_c
+			  << ">(in)) {\n\t\tresult.assign(data, data + count);\n\t\treturn result;\n\t}\n";
+		}
+
+		o << "\tresult.reserve(count);\n\tfor (size_t i = 0; i < count; ++i) {\n"
+		  << "\t\tresult.push_back(" << from_c(element, "xport::array_element<" + element_c + ">(in, i)")
+		  << ");\n\t}\n\treturn result;\n}\n";
+
+		o << "\n[[maybe_unused]] static void\nto_c_" << id << "(const " << t.cxx << " &v, " << c
+		  << " &out, xport::ResultStorage &strings) {\n"
+		  << "\tconst size_t size = " << adapter << "::size(v);\n"
+		  << "\tauto *data = strings.allocate<" << element_c << ">(size);\n"
+		  << "\tfor (size_t i = 0; i < size; ++i) {\n\t\t" << to_c(element, adapter + "::data(v)[i]", "data[i]")
+		  << "\n\t}\n\tout = xport::collection_array(data, size, " << dtype << ", strings);\n}\n";
+	}
+
+	// A sequence, set or map is converted by what its adapter provides, whatever the type is called.
+	void emit_members(std::ostringstream &o, int id, const Type &t) const {
+		const int element = t.args[0];
+		const Type &item = m_.types[static_cast<size_t>(element)];
+		const std::string c = plan_.gad_type(id).c_name, element_c = plan_.gad_type(element).c_name;
+		const std::string adapter = "xport::adapt<" + t.cxx + ">";
+		const bool accessor = t.kind == Kind::Accessor, map = t.shape == "map";
 		const std::string dtype =
 		    item.kind == Kind::Scalar ? "XP_" + upper_identifier(dtype_name(item.dtype)) : "XP_RECORD";
-		o << "\n[[maybe_unused]] static " << (span ? "std::vector<" + item.cxx + ">" : t.cxx) << "\nfrom_c_"
-		  << id << "(const " << c << " &in, [[maybe_unused]] xport::ResultStorage &inputs) {\n";
-		o << "\tconst size_t count = "
+
+		o << "\n[[maybe_unused]] static " << t.cxx << "\nfrom_c_" << id << "(const " << c
+		  << " &in, [[maybe_unused]] xport::ResultStorage &inputs) {\n"
+		  << "\tconst size_t count = "
 		  << (accessor ? "xport::accessor_size(in)" : "xport::array_size(in, " + dtype + ")") << ";\n";
 		if (t.extent) {
 			o << "\txport::check_extent(count, " << *t.extent << ");\n";
 		}
 
-		o << "\t" << (span ? "std::vector<" + item.cxx + ">" : t.cxx) << " result {};\n";
-		if ((span || t.container == "vector") && item.kind == Kind::Scalar && item.dtype != Dtype::Bool) {
+		if (!accessor && item.kind == Kind::Scalar && item.dtype != Dtype::Bool) {
 			o << "\tif (const auto *data = xport::array_data<" << item.cxx << ", " << element_c
-			  << ">(in)) {\n\t\tresult.assign(data, data + count);\n\t\treturn "
-			     "result;\n\t}\n";
+			  << ">(in)) {\n\t\t" << t.cxx << " result {};\n"
+			  << "\t\tif (xport::copy_in(result, data, count)) {\n\t\t\treturn result;\n\t\t}\n\t}\n";
 		}
 
-		if (span || t.container == "vector" || t.container == "unordered_map") {
-			o << "\tresult.reserve(count);\n";
-		}
-
-		o << "\tfor (size_t i = 0; i < count; ++i) {\n";
 		const std::string read =
 		    (accessor ? "xport::accessor_element<" : "xport::array_element<") + element_c + ">(in, i)";
-		o << "\t\tauto item = " << from_c(element, read) << ";\n";
-		if (map || t.container == "set") {
-			o << "\t\tif (!result.insert(std::move(item)).second) {\n"
-			  << "\t\t\tthrow xport::Failure { XP_ERR_INVALID_ARGUMENT, \"duplicate "
-			     "collection key\" };\n\t\t}\n";
-		} else if (t.container == "array") {
-			o << "\t\tresult[i] = std::move(item);\n";
-		} else {
-			o << "\t\tresult.push_back(std::move(item));\n";
+		o << "\tsize_t i = 0;\n\t" << t.cxx << " result = " << adapter << "::build(count, [&] {\n"
+		  << "\t\tauto item = " << from_c(element, read) << ";\n"
+		  << "\t\t++i;\n\t\treturn item;\n\t});\n";
+		if (t.shape == "set" || t.shape == "map") {
+			o << "\tif (" << adapter << "::size(result) != count) {\n"
+			  << "\t\tthrow xport::Failure { XP_ERR_INVALID_ARGUMENT, \"duplicate collection key\" "
+			     "};\n\t}\n";
 		}
 
-		o << "\t}\n\treturn result;\n}\n";
+		o << "\treturn result;\n}\n";
+
+		// A sequence the shim is the last to use is handed over whole. R and Julia may then write into it.
+		if (t.contiguous) {
+			o << "\n[[maybe_unused]] static void\nto_c_" << id << "(" << t.cxx << " &&v, " << c
+			  << " &out, xport::ResultStorage &strings) {\n"
+			  << "\tauto &held = strings.hold(std::move(v));\n"
+			  << "\tout = xport::collection_array(const_cast<" << item.cxx << " *>(" << adapter
+			  << "::data(held)), " << adapter << "::size(held), " << dtype << ", strings);\n"
+			  << "\tout.flags &= ~static_cast<uint32_t>(XP_ARRAY_READONLY);\n}\n";
+		}
+
 		o << "\n[[maybe_unused]] static void\nto_c_" << id << "(const " << t.cxx << " &v, " << c
-		  << " &out, xport::ResultStorage &strings) {\n";
-		o << "\tauto *data = strings.allocate<" << element_c << ">(v.size());\n";
-		if (!accessor && item.kind == Kind::Scalar && item.dtype == Dtype::F64) {
-			o << "\tif (!v.empty()) {\n\t\t::memcpy(data, v.data(), v.size() * "
-			     "sizeof(*data));\n\t}\n";
+		  << " &out, xport::ResultStorage &strings) {\n"
+		  << "\tconst size_t size = " << adapter << "::size(v);\n"
+		  << "\tauto *data = strings.allocate<" << element_c << ">(size);\n";
+		const bool bulk = !accessor && item.kind == Kind::Scalar && item.dtype == Dtype::F64;
+		if (bulk) {
+			o << "\tif (!xport::copy_out(v, data)) {\n";
+		}
+
+		o << "\tsize_t i = 0;\n\t" << adapter;
+		if (map) {
+			o << "::read(v, [&](const auto &key, const auto &mapped) {\n"
+			  << "\t\tconst " << item.cxx << " entry(key, mapped);\n\t\t"
+			  << to_c(element, "entry", "data[i]");
 		} else {
-			o << "\tsize_t i = 0;\n\tfor (const auto &item : v) {\n\t\t" << to_c(element, "item", "data[i]")
-			  << "\n\t\t++i;\n\t}\n";
+			o << "::read(v, [&](const auto &item) {\n\t\t" << to_c(element, "item", "data[i]");
+		}
+
+		o << "\n\t\t++i;\n\t});\n";
+		if (bulk) {
+			o << "\t}\n";
 		}
 
 		o << "\tout = "
-		  << (accessor ? "xport::collection_accessor(data, v.size(), strings)"
-			       : "xport::collection_array(data, v.size(), " + dtype + ", strings)")
+		  << (accessor ? "xport::collection_accessor(data, size, strings)"
+			       : "xport::collection_array(data, size, " + dtype + ", strings)")
 		  << ";\n}\n";
 	}
 
@@ -530,7 +594,7 @@ private:
 		}
 
 		const std::string c = plan_.gad_type(id).c_name;
-		const std::string n = std::to_string(id);
+		const std::string n = std::to_string(id), adapter = "xport::adapt<" + t.cxx + ">";
 		o << "\n[[maybe_unused]] static " << t.cxx << "\nfrom_c_" << n << "([[maybe_unused]] const " << c
 		  << " &in, [[maybe_unused]] xport::ResultStorage &inputs) {\n";
 		switch (t.kind) {
@@ -547,15 +611,16 @@ private:
 		case Kind::Optional: {
 			const auto &inner = m_.types[static_cast<size_t>(t.args[0])];
 			if (t.container == "shared_handle") {
-				o << "\treturn in.has_value != 0 ? xport::take_shared<" << inner.cxx
+				o << "\treturn in.has_value != 0 ? xport::take_pointer<" << t.cxx << ", " << inner.cxx
 				  << ">(in.value.value, &" << plan_.type_symbols[static_cast<size_t>(inner.decl)]
 				  << ") : " << t.cxx << "();\n";
+			} else if (t.container == "shared_const_collection") {
+				o << "\treturn in.has_value != 0 ? xport::from_shared<" << t.cxx
+				  << ">(std::make_shared<const " << inner.cxx << ">(" << from_c(t.args[0], "in.value")
+				  << ")) : " << t.cxx << "();\n";
 			} else {
-				const std::string construct = t.container == "shared_const_collection"
-								  ? "std::make_shared<const " + inner.cxx + ">"
-								  : t.cxx;
-				o << "\treturn in.has_value != 0 ? " << construct << "("
-				  << from_c(t.args[0], "in.value") << ") : " << t.cxx << "();\n";
+				o << "\treturn in.has_value != 0 ? " << adapter << "::some("
+				  << from_c(t.args[0], "in.value") << ") : " << adapter << "::none();\n";
 			}
 
 			break;
@@ -563,8 +628,8 @@ private:
 		case Kind::Variant:
 			o << "\tswitch (in.index) {\n";
 			for (size_t a = 0; a < t.args.size(); a++) {
-				o << "\tcase " << a << ":\n\t\treturn " << t.cxx << "(std::in_place_index<" << a
-				  << ">, " << from_c(t.args[a], "in.value.v" + std::to_string(a)) << ");\n";
+				o << "\tcase " << a << ":\n\t\treturn " << adapter << "::build<" << a << ">("
+				  << from_c(t.args[a], "in.value.v" + std::to_string(a)) << ");\n";
 			}
 
 			o << "\tdefault:\n\t\tthrow xport::Failure { XP_ERR_INVALID_ARGUMENT, "
@@ -576,7 +641,7 @@ private:
 				values.push_back(from_c(t.args[a], "in.e" + std::to_string(a)));
 			}
 
-			o << "\treturn " << t.cxx << "(" << join(values, ", ") << ");\n";
+			o << "\treturn " << adapter << "::build(" << join(values, ", ") << ");\n";
 			break;
 		}
 		default:
@@ -595,23 +660,27 @@ private:
 
 			break;
 		}
-		case Kind::Optional:
-			o << "\tout.has_value = v ? 1 : 0;\n\tif (v) {\n\t\t";
+		case Kind::Optional: {
+			const bool shared = t.container == "shared_handle" || t.container == "shared_const_collection";
+			const std::string has = shared ? adapter + "::get(v) != nullptr" : adapter + "::has(v)";
+			o << "\tout.has_value = " << has << " ? 1 : 0;\n\tif (" << has << ") {\n\t\t";
 			if (t.container == "shared_handle") {
 				const auto &inner = m_.types[static_cast<size_t>(t.args[0])];
-				o << "out.value = xport::own_callback_result<true>(v, &"
+				o << "out.value = xport::own_callback_result<true>(xport::to_shared(v), &"
 				  << plan_.type_symbols[static_cast<size_t>(inner.decl)] << ", strings);";
 			} else {
-				o << to_c(t.args[0], "*v", "out.value");
+				o << to_c(t.args[0], shared ? "*" + adapter + "::get(v)" : adapter + "::get(v)",
+					  "out.value");
 			}
 
 			o << "\n\t}\n";
 			break;
+		}
 		case Kind::Variant:
-			o << "\tswitch (v.index()) {\n";
+			o << "\tswitch (" << adapter << "::index(v)) {\n";
 			for (size_t a = 0; a < t.args.size(); a++) {
 				o << "\tcase " << a << ":\n\t\tout.index = " << a << ";\n\t\t"
-				  << to_c(t.args[a], "std::get<" + std::to_string(a) + ">(v)",
+				  << to_c(t.args[a], adapter + "::get<" + std::to_string(a) + ">(v)",
 					  "out.value.v" + std::to_string(a))
 				  << "\n\t\tbreak;\n";
 			}
@@ -622,7 +691,7 @@ private:
 		case Kind::Tuple:
 			for (size_t a = 0; a < t.args.size(); a++) {
 				o << "\t"
-				  << to_c(t.args[a], "std::get<" + std::to_string(a) + ">(v)",
+				  << to_c(t.args[a], adapter + "::get<" + std::to_string(a) + ">(v)",
 					  "out.e" + std::to_string(a))
 				  << "\n";
 			}
@@ -792,8 +861,9 @@ void emit_recorders(std::ostringstream &o, const Plan &plan) {
 			const bool returns = arg(0).kind != Kind::Unit;
 			if (returns) {
 				o << "}\n\nstatic void xt_result_" << id
-				  << "(xport::trace::Frame &f, void *value) {\n\t" << name(t.args[0]) << "(f, f.copy<"
-				  << arg(0).c_name << ">(value));\n";
+				  << "(xport::trace::Frame &f, const void **result) {\n\tauto *value = f.copy<"
+				  << arg(0).c_name << ">(*result);\n\t" << name(t.args[0])
+				  << "(f, value);\n\t*result = value;\n";
 			}
 
 			o << "}\n\nstatic const xport::trace::CallbackShape xt_shape_" << id << "{ " << arity
@@ -918,13 +988,18 @@ class FunctionBody {
 				return p.use.access.writable ? v + ".ptr"
 							     : "static_cast<const " + cls + " *>(" + v + ".ptr)";
 			case Form::UniquePtr:
-				line("auto " + v + " = xport::take_unique<" + cls + ">(" + a + ", " + info + ");");
+				line("auto " + v + " = " +
+				     held("from_unique", p.use,
+					  "xport::take_unique<" + cls + ">(" + a + ", " + info + ")") +
+				     ";");
 				return "std::move(" + v + ")";
 			case Form::SharedPtr:
-				line("auto " + v + " = xport::take_shared<" + cls + ">(" + a + ", " + info + ");");
+				line("auto " + v + " = xport::take_pointer<" + p.use.holder + ", " + cls + ">(" + a +
+				     ", " + info + ");");
 				return v;
 			case Form::WeakPtr:
-				line("auto " + v + " = xport::take_weak<" + cls + ">(" + a + ", " + info + ");");
+				line("auto " + v + " = xport::take_weak<" + p.use.holder + ", " + cls + ">(" + a +
+				     ", " + info + ");");
 				return v;
 			}
 		}
@@ -934,10 +1009,11 @@ class FunctionBody {
 			return is_pointer(p.use.form) ? "(" + out + " ? std::addressof(*" + out + ") : nullptr)" : out;
 		}
 
-		if (t.container == "span") {
+		if (t.shape == "view") {
+			const std::string adapter = "xport::adapt<" + t.cxx + ">";
 			if (p.use.layout == Layout::Copy) {
 				line("auto " + v + " = " + convert_.from_c(p.use.type, a) + ";");
-				return t.cxx + "(" + v + ".data(), " + v + ".size())";
+				return adapter + "::over(" + v + ".data(), " + v + ".size())";
 			}
 
 			const Type &item = m_.types[static_cast<size_t>(t.args[0])];
@@ -954,10 +1030,14 @@ class FunctionBody {
 			line("\t" + v + " = " + convert_.from_c(p.use.type, a) + ";");
 			line("\tdata" + v + " = " + v + ".data();");
 			line("}");
-			return t.cxx + "(data" + v + ", count" + v + ")";
+			return adapter + "::over(data" + v + ", count" + v + ")";
 		}
 
 		line("auto " + v + " = " + convert_.from_c(p.use.type, a) + ";");
+		if (t.shape == "function_view") {
+			return "xport::lend<" + t.cxx + ">(" + v + ")";
+		}
+
 		if (is_pointer(p.use.form)) {
 			return "(" + v + " ? std::addressof(std::as_const(*" + v + ")) : nullptr)";
 		}
@@ -967,6 +1047,12 @@ class FunctionBody {
 		}
 
 		return p.use.form == Form::Value ? "std::move(" + v + ")" : v;
+	}
+
+	// What was taken from a handle, as the smart pointer the library declares.
+	static std::string held(const char *conversion, const TypeUse &use, const std::string &taken) {
+		return use.holder.empty() ? taken
+					  : std::string("xport::") + conversion + "<" + use.holder + ">(" + taken + ")";
 	}
 
 	void line(const std::string &text) { body_ << "\t\t" << text << "\n"; }
@@ -1103,6 +1189,10 @@ class FunctionBody {
 
 			return "xport::construct<" + class_cxx(f_.owner) + ">(" + joined + ")";
 		case FunctionKind::Method:
+			if (!f_.helper.empty()) {
+				return f_.helper + "(*me" + (args.empty() ? "" : ", " + joined) + ")";
+			}
+
 			return "((*me).*static_cast<" + f_.pointer_type + ">(&" + class_cxx(f_.owner) + "::" + native +
 			       "))(" + joined + ")";
 		case FunctionKind::Getter:
@@ -1197,11 +1287,11 @@ public:
 				continue;
 			}
 
-			if (t.container == "span") {
+			if (t.shape == "view") {
 				const auto index = std::to_string(i);
 				line("auto storage" + index + " = " + convert_.from_c(p.use.type, "a" + index) + ";");
-				line(t.cxx + " o" + index + "(storage" + index + ".data(), storage" + index +
-				     ".size());");
+				line(t.cxx + " o" + index + " = xport::adapt<" + t.cxx + ">::over(storage" + index +
+				     ".data(), storage" + index + ".size());");
 				continue;
 			}
 
@@ -1253,7 +1343,8 @@ public:
 					continue;
 				}
 
-				line(convert_.to_c(p.use.type, "o" + index, "*out" + index));
+				// A vector is moved into the result's storage rather than copied.
+				line(convert_.to_c(p.use.type, "std::move(o" + index + ")", "*out" + index));
 				check_constraints(p.use, "(*out" + index + ")", p.name, true);
 			}
 		}
@@ -1322,6 +1413,19 @@ private:
 			return;
 		}
 
+		if (lends_memory(m_, f_)) {
+			const Type &item = m_.types[static_cast<size_t>(r.args[0])];
+			line("auto &lent = " + expression + ";");
+			// Releasing the handle leaves the object alive while the result is.
+			line("strings.hold(me.keep_alive());");
+			const std::string adapter = "xport::adapt<" + r.cxx + ">";
+			const std::string data = adapter + "::data(lent)";
+			const std::string size = adapter + "::size(lent)";
+			line("*out = xport::collection_array(const_cast<" + item.cxx + " *>(" + data + "), " + size +
+			     ", XP_" + upper_identifier(dtype_name(item.dtype)) + ", strings);");
+			return;
+		}
+
 		if (r.borrowed_vector) {
 			const auto &item = m_.types[static_cast<size_t>(r.args[0])];
 			const std::string accessor = item.container == "shared_ptr" ? "xport::handle_accessor<true>"
@@ -1357,7 +1461,10 @@ private:
 				line("*out = xport::new_value(" + expression + ", " + info + ");");
 				break;
 			case Form::UniquePtr:
-				line("*out = xport::new_owned(" + expression + ", " + info + ");");
+				// A constructor already gives a std::unique_ptr.
+				line("*out = xport::new_owned(" +
+				     (f_.ret.holder.empty() ? expression : "xport::to_unique(" + expression + ")") +
+				     ", " + info + ");");
 				if (f_.kind == FunctionKind::Ctor && retains_in_object()) {
 					line("xport::retain_in<" + class_cxx(f_.owner) + ">(*out, std::move(inputs));");
 				}
@@ -1369,7 +1476,7 @@ private:
 
 				break;
 			case Form::SharedPtr:
-				line("*out = xport::new_shared(" + expression + ", " + info + ");");
+				line("*out = xport::new_shared(xport::to_shared(" + expression + "), " + info + ");");
 				break;
 			case Form::WeakPtr:
 				line("*out = xport::new_weak(" + expression + ", " + info + ");");
